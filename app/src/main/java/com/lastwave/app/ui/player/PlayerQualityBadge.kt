@@ -2,8 +2,8 @@
 
 package com.lastwave.app.ui.player
 
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -27,7 +27,7 @@ import com.lastwave.app.playback.haptics.MusicHapticsConfig
 import com.lastwave.app.playback.haptics.MusicHapticsEngineMode
 import com.lastwave.app.playback.haptics.MusicHapticsIntensity
 import com.lastwave.app.playback.haptics.MusicHapticsMode
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -64,6 +64,10 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionOnScreen
+import com.lastwave.app.ui.player.automix.AutoMixPopupState
+import com.lastwave.app.ui.player.automix.autoMixIdentity
+import com.lastwave.app.playback.automix.api.DeckBlendTelemetry
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -125,47 +129,45 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.AllInclusive
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.ClearAll
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.FormatQuote
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.VolumeMute
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.VolumeMute
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -257,6 +259,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.isSpecified
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -282,8 +285,8 @@ import com.lastwave.app.playback.withoutProgress
 import com.lastwave.app.playback.isSpatialAudioCodec
 import com.lastwave.app.playback.qualityBadgeLabel
 import com.lastwave.app.playback.qualityTitle
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -298,7 +301,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
-import androidx.compose.material.icons.filled.Timer
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
 import com.lastwave.app.ui.common.ExpressiveMotion
 import com.lastwave.app.ui.common.PlaylistCover
@@ -374,6 +376,8 @@ internal fun AppleMusicQualityBadge(
     state: MusicPlayerState,
     signalPath: SignalPathReport,
     isTranslucent: Boolean = false,
+    autoMixUi: AutoMixPopupState,
+    progressState: StateFlow<PlaybackProgressState>?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -381,22 +385,18 @@ internal fun AppleMusicQualityBadge(
     val isSpatial = remember(state.audioCodec) { isSpatialAudioCodec(state.audioCodec) }
     val isHiRes = state.isLossless && ((state.samplingRateKHz ?: 44.1) > 48.0 || (state.bitDepth ?: 16) > 16)
     val switch = state.qualitySwitch
-    val baseLabel = remember(state.audioCodec, state.bitrateKbps, state.samplingRateKHz, state.bitDepth, state.isLossless, state.isCrossfading, state.deckBlendTelemetry.phase, state.deckBlendTelemetry.isBlendingActive) {
-        qualityBadgeLabel(state)
+    val baseLabel = remember(state.audioCodec, state.bitrateKbps, state.samplingRateKHz, state.bitDepth, state.isLossless, state.isCrossfading) {
+        qualityBadgeLabel(state.copy(deckBlendTelemetry = DeckBlendTelemetry.IDLE))
     }
 
-    val rawMixActive = state.deckBlendTelemetry.isBlendingActive || state.deckBlendTelemetry.phase == com.lastwave.app.playback.automix.api.BlendPhase.MIX_COMPLETED
-    val rawTransition = when {
-        rawMixActive -> BadgeTransition.MIX
-        state.isCrossfading -> BadgeTransition.FADE
-        else -> BadgeTransition.NONE
+    val progress = progressState?.collectAsStateWithLifecycle()
+        ?: rememberUpdatedState(PlaybackProgressState(positionMs = state.positionMs, durationMs = state.durationMs))
+    val trackKey = state.current?.autoMixIdentity().orEmpty()
+    val mixAvailable by remember(state.deckBlendTelemetry, autoMixUi, progress, trackKey) {
+        derivedStateOf { autoMixUi.canOpen(state.deckBlendTelemetry, progress.value, trackKey) }
     }
-    // A transition label appears immediately but lingers briefly after it
-    // ends. During and right after a deck swap the telemetry and the new
-    // track's quality fields churn (codec cleared, then re-published), which
-    // made the pill flicker between "AutoMix" and partial quality labels.
-    // not produceState: that updates a frame late, so the first blend frame
-    // showed "<codec> • AUTOMIXING" and very short blips skipped the hold
+    val rawTransition = if (state.isCrossfading && !mixAvailable) BadgeTransition.FADE else BadgeTransition.NONE
+    // Crossfade keeps its existing label hold; AutoMix availability and its tap route expire together.
     val transitionHold = remember { BadgeTransitionHold() }
     var holdReleaseTick by remember { mutableIntStateOf(0) }
     @Suppress("UNUSED_VARIABLE") val observeRelease = holdReleaseTick
@@ -412,8 +412,8 @@ internal fun AppleMusicQualityBadge(
             holdReleaseTick++
         }
     }
-    val isMixActive = shownTransition == BadgeTransition.MIX
-    val isFadeActive = shownTransition == BadgeTransition.FADE
+    val isMixActive = mixAvailable
+    val isFadeActive = !mixAvailable && shownTransition == BadgeTransition.FADE
 
     val displayTitle = when {
         isMixActive -> "AutoMix"
@@ -425,7 +425,7 @@ internal fun AppleMusicQualityBadge(
     val badgeIcon = when {
         isMixActive -> QualityGlyphs.AutoMix
         isFadeActive -> QualityGlyphs.Crossfade
-        switch != null -> if (switch.upgrade) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward
+        switch != null -> if (switch.upgrade) Icons.Rounded.ArrowUpward else Icons.Rounded.ArrowDownward
         isSpatial -> QualityGlyphs.Spatial
         isHiRes -> QualityGlyphs.HiResLossless
         state.isLossless -> QualityGlyphs.Lossless
@@ -438,17 +438,27 @@ internal fun AppleMusicQualityBadge(
     // veil under light text, light veil under dark text, plus a hairline edge.
     val darkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val lightCapsule = !isTranslucent && !darkTheme
-    val capsuleColor = when {
-        isMixActive -> Color.Black.copy(alpha = 0.55f)
+    val baseCapsuleColor = when {
         isTranslucent -> Color.Black.copy(alpha = 0.30f)
         darkTheme -> Color.Black.copy(alpha = 0.32f)
         else -> Color.White.copy(alpha = 0.62f)
     }
-    val tintColor = when {
+    // One progress value drives the whole AutoMix look (size, colour, neon) so entering and
+    // leaving it morphs from/to the quality pill instead of snapping.
+    val mixState = animateFloatAsState(
+        targetValue = if (isMixActive) 1f else 0f,
+        animationSpec = tween(520, easing = FastOutSlowInEasing),
+        label = "AutoMixMorph",
+    )
+    val mix = mixState.value
+    val capsuleColor = lerp(baseCapsuleColor, Color.Black.copy(alpha = 0.55f), mix)
+    val targetTint = when {
         // Two decks are live during a transition, so the signal path report
         // flips between them; keep a neutral tint until it settles.
         (isMixActive || isFadeActive) && isTranslucent -> Color.White.copy(alpha = 0.95f)
-        isMixActive || isFadeActive -> MaterialTheme.colorScheme.onSurface
+        // The mix capsule is always dark, so its label is white in every theme.
+        isMixActive -> Color.White.copy(alpha = 0.95f)
+        isFadeActive -> MaterialTheme.colorScheme.onSurface
         signalPath.bitPerfect -> if (lightCapsule) Color(0xFF8A6A00) else Color(0xFFE6C15A)
         signalPath.directToHal -> if (lightCapsule) Color(0xFF1B6E62) else Color(0xFF7FD3C3)
         signalPath.clockFallbackResampled -> if (lightCapsule) Color(0xFFA35200) else Color(0xFFFFB74D)
@@ -456,7 +466,8 @@ internal fun AppleMusicQualityBadge(
         else -> MaterialTheme.colorScheme.onSurface
     }
 
-    val neonPhase = if (isMixActive) {
+    val tintColor by animateColorAsState(targetTint, tween(380), label = "BadgeTint")
+    val neonPhase = if (mix > 0.01f) {
         rememberInfiniteTransition(label = "AutoMixNeon").animateFloat(
             initialValue = 0f,
             targetValue = 360f,
@@ -469,7 +480,7 @@ internal fun AppleMusicQualityBadge(
         null
     }
     val badgeTextStyle = MaterialTheme.typography.labelSmall.let {
-        if (isMixActive) it.copy(fontSize = 13.sp) else it
+        if (it.fontSize.isSpecified) it.copy(fontSize = it.fontSize * (1f + 0.09f * mix)) else it
     }
 
     Box(
@@ -481,9 +492,14 @@ internal fun AppleMusicQualityBadge(
                 // Size animates first so the capsule itself glides when the
                 // label changes (Lossless -> AutoMix -> Hi-Res ...).
                 .animateContentSize()
+                .onGloballyPositioned {
+                    autoMixUi.badgeBounds = androidx.compose.ui.geometry.Rect(
+                        it.positionOnScreen(), Size(it.size.width.toFloat(), it.size.height.toFloat()),
+                    )
+                }
                 .clip(CircleShape)
                 .background(capsuleColor)
-                .then(if (neonPhase != null) Modifier.autoMixNeonBorder(neonPhase) else Modifier)
+                .then(if (neonPhase != null) Modifier.autoMixNeonBorder(neonPhase) { mixState.value } else Modifier)
                 .combinedClickable(
                     onClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -495,10 +511,10 @@ internal fun AppleMusicQualityBadge(
                     },
                 )
                 .padding(
-                    start = if (isMixActive) 13.dp else 9.dp,
-                    end = if (isMixActive) 12.dp else 8.dp,
-                    top = if (isMixActive) 7.dp else 4.dp,
-                    bottom = if (isMixActive) 7.dp else 4.dp,
+                    start = androidx.compose.ui.unit.lerp(9.dp, 11.dp, mix),
+                    end = androidx.compose.ui.unit.lerp(8.dp, 10.dp, mix),
+                    top = androidx.compose.ui.unit.lerp(4.dp, 6.dp, mix),
+                    bottom = androidx.compose.ui.unit.lerp(4.dp, 6.dp, mix),
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
@@ -507,9 +523,9 @@ internal fun AppleMusicQualityBadge(
                 imageVector = badgeIcon,
                 contentDescription = null,
                 tint = tintColor,
-                modifier = Modifier.size(if (isMixActive) 17.dp else 13.dp),
+                modifier = Modifier.size(androidx.compose.ui.unit.lerp(13.dp, 15.dp, mix)),
             )
-            Spacer(Modifier.width(if (isMixActive) 6.dp else 4.dp))
+            Spacer(Modifier.width(androidx.compose.ui.unit.lerp(4.dp, 5.dp, mix)))
             val fullText = when {
                 isMixActive || isFadeActive || switch != null -> displayTitle
                 baseLabel.isNotBlank() && !baseLabel.equals(displayTitle, ignoreCase = true) && !baseLabel.equals("AUDIO", ignoreCase = true) -> "$displayTitle \u2022 $baseLabel"
@@ -523,7 +539,7 @@ internal fun AppleMusicQualityBadge(
                 Text(
                     text = label,
                     style = badgeTextStyle.copy(
-                        fontWeight = if (isMixActive) FontWeight.Black else FontWeight.Bold,
+                        fontWeight = FontWeight(androidx.compose.ui.util.lerp(700, 900, mix)),
                         letterSpacing = 0.4.sp,
                     ),
                     color = tintColor,
@@ -533,7 +549,7 @@ internal fun AppleMusicQualityBadge(
             }
             Spacer(Modifier.width(3.dp))
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                 contentDescription = null,
                 tint = tintColor.copy(alpha = 0.6f),
                 modifier = Modifier.size(9.dp),
@@ -544,21 +560,26 @@ internal fun AppleMusicQualityBadge(
 
 // Neon rim for the AutoMix pill: a hue-cycling sweep plus a soft inner glow. The phase is
 // read in the draw phase so the animation never recomposes the badge.
-private fun Modifier.autoMixNeonBorder(phase: androidx.compose.runtime.State<Float>): Modifier =
+private fun Modifier.autoMixNeonBorder(
+    phase: androidx.compose.runtime.State<Float>,
+    visibility: () -> Float,
+): Modifier =
     drawWithContent {
         drawContent()
+        val show = visibility()
         val brush = Brush.sweepGradient(
             List(7) { Color.hsv((phase.value + it * 60f) % 360f, 0.85f, 1f) },
         )
         val stroke = 2.dp.toPx()
         drawRoundRect(
             brush = brush,
-            alpha = 0.30f,
+            alpha = 0.30f * show,
             cornerRadius = CornerRadius(size.height / 2f),
             style = androidx.compose.ui.graphics.drawscope.Stroke(stroke * 4f),
         )
         drawRoundRect(
             brush = brush,
+            alpha = show,
             topLeft = Offset(stroke / 2f, stroke / 2f),
             size = Size(size.width - stroke, size.height - stroke),
             cornerRadius = CornerRadius((size.height - stroke) / 2f),

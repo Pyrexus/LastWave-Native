@@ -17,6 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,32 +43,37 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalToggleButton
+import androidx.compose.material3.FilledTonalToggleButtonDefaults
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -87,6 +94,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,10 +113,12 @@ import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.playlist.SavedPlaylist
 import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
 import com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
+import com.lastwave.app.data.playlist.PlaylistImportManager
 import com.lastwave.app.data.playlist.isYouTubeOnly
 import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ExpressiveHeader
+import com.lastwave.app.ui.common.GroupPosition
 import com.lastwave.app.ui.common.PlaylistCover
 import com.lastwave.app.ui.common.TopCurvedSectionClipShape
 import com.lastwave.app.ui.common.TrackContextMenuSheet
@@ -130,6 +140,55 @@ import java.util.Locale
  * capability set, matching the original's playlist.js menu exactly).
  */
 
+private enum class PlaylistFilter(val label: String) {
+    ALL("All"),
+    LIKED("Liked"),
+    GENERATED("Generated"),
+    YTMUSIC("YT Music"),
+    SPOTIFY("Spotify"),
+    IMPORTED("Imported"),
+    PINNED("Pinned"),
+}
+
+private val GENERATED_MODES = setOf(
+    "discover", "generate", "recommendations", "mix", "top", "recent",
+    "similar-tracks", "similar-artists", "tag", "never-heard", "library", "radio"
+)
+
+private fun heroPillShape(
+    index: Int,
+    count: Int,
+    hasItemsBelow: Boolean,
+): RoundedCornerShape {
+    val outer = 24.dp
+    val inner = 6.dp
+    if (count == 1) {
+        return RoundedCornerShape(
+            topStart = outer,
+            topEnd = outer,
+            bottomStart = if (hasItemsBelow) inner else outer,
+            bottomEnd = if (hasItemsBelow) inner else outer,
+        )
+    }
+    return RoundedCornerShape(
+        topStart = if (index == 0) outer else inner,
+        topEnd = if (index == count - 1) outer else inner,
+        bottomStart = if (index == 0 && !hasItemsBelow) outer else inner,
+        bottomEnd = if (index == count - 1 && !hasItemsBelow) outer else inner,
+    )
+}
+
+private fun connectedShape(index: Int, count: Int): RoundedCornerShape {
+    val outer = 24.dp
+    val inner = 6.dp
+    return RoundedCornerShape(
+        topStart = if (index == 0) outer else inner,
+        bottomStart = if (index == 0) outer else inner,
+        topEnd = if (index == count - 1) outer else inner,
+        bottomEnd = if (index == count - 1) outer else inner,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistScreen(
@@ -143,7 +202,9 @@ fun PlaylistScreen(
     val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
     val playbackState by musicPlayer.listPlaybackState.collectAsStateWithLifecycle()
     val addToPlaylist = com.lastwave.app.ui.player.LocalAddToPlaylist.current
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by rememberSaveable { mutableStateOf(PlaylistFilter.ALL) }
     var coverEditorPlaylistId by remember { mutableStateOf<Long?>(null) }
     var coverPickerPlaylistId by remember { mutableStateOf<Long?>(null) }
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -193,20 +254,20 @@ fun PlaylistScreen(
                             onClick = { showMultipleDeleteConfirm = true },
                             modifier = Modifier.size(40.dp),
                         ) {
-                            Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.pl_delete_selected_cd), tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.pl_delete_selected_cd), tint = MaterialTheme.colorScheme.error)
                         }
                         IconButton(
                             onClick = { selectedPlaylists = setOf() },
                             modifier = Modifier.size(40.dp),
                         ) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.pl_clear_selection_cd))
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.pl_clear_selection_cd))
                         }
                     } else {
                         IconButton(
                             onClick = viewModel::openCreateDialog,
                             modifier = Modifier.size(40.dp),
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.pl_create_cd))
+                            Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.pl_create_cd))
                         }
                         Box {
                             Surface(
@@ -221,7 +282,7 @@ fun PlaylistScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
-                                        Icons.AutoMirrored.Filled.Sort,
+                                        Icons.AutoMirrored.Rounded.Sort,
                                         contentDescription = stringResource(R.string.pl_sort_cd),
                                         modifier = Modifier.size(15.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -244,21 +305,93 @@ fun PlaylistScreen(
                                 shadowElevation = 10.dp,
                                 modifier = Modifier.padding(vertical = 4.dp),
                             ) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_newest)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.DATE_DESC); sortMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_oldest)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.DATE_ASC); sortMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_name)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.NAME); sortMenuExpanded = false })
-                                DropdownMenuItem(text = { Text(stringResource(R.string.pl_sort_track_count)) }, onClick = { viewModel.setSortMode(PlaylistSortMode.TRACK_COUNT); sortMenuExpanded = false })
+                                val sortOptions = listOf(
+                                    PlaylistSortMode.DATE_DESC to R.string.pl_sort_newest,
+                                    PlaylistSortMode.DATE_ASC to R.string.pl_sort_oldest,
+                                    PlaylistSortMode.NAME to R.string.pl_sort_name,
+                                    PlaylistSortMode.TRACK_COUNT to R.string.pl_sort_track_count,
+                                )
+                                sortOptions.forEach { (mode, labelRes) ->
+                                    val selected = state.sortMode == mode
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        },
+                                        trailingIcon = if (selected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        } else null,
+                                        onClick = {
+                                            viewModel.setSortMode(mode)
+                                            sortMenuExpanded = false
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
                 },
             )
 
+            // Material 3 Expressive connected toggle button group for playlist filters
+            val filterEntries = PlaylistFilter.entries
+            val filterColors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                filterEntries.forEachIndexed { index, filter ->
+                    val isSelected = selectedFilter == filter
+                    val shapes = when (index) {
+                        0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        filterEntries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                        else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                    }
+                    FilledTonalToggleButton(
+                        checked = isSelected,
+                        onCheckedChange = {
+                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            selectedFilter = filter
+                        },
+                        shapes = shapes,
+                        colors = filterColors,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(38.dp),
+                    ) {
+                        Text(
+                            text = filter.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
             // Search Bar + Generator button matching Downloads tab design
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -273,12 +406,12 @@ fun PlaylistScreen(
                         )
                     },
                     leadingIcon = {
-                        Icon(Icons.Filled.Search, contentDescription = "Search", modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Search, contentDescription = "Search", modifier = Modifier.size(20.dp))
                     },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Filled.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                             }
                         }
                     },
@@ -292,17 +425,17 @@ fun PlaylistScreen(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp),
+                        .heightIn(min = 52.dp),
                 )
 
                 FilledTonalButton(
                     onClick = onOpenGenerator,
-                    shape = RoundedCornerShape(16.dp),
+                    shapes = ButtonDefaults.shapes(shape = RoundedCornerShape(16.dp)),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.height(52.dp),
+                    modifier = Modifier.heightIn(min = 52.dp),
                 ) {
                     Icon(
-                        Icons.Filled.AutoAwesome,
+                        Icons.Rounded.AutoAwesome,
                         contentDescription = "Generator",
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.primary,
@@ -316,22 +449,42 @@ fun PlaylistScreen(
                 }
             }
 
-            val localSongsPlaylist = remember(state.playlists, searchQuery) {
-                state.playlists.firstOrNull {
-                    it.mode == LOCAL_SONGS_MODE && it.matchesPlaylistSearch(searchQuery)
-                }
+            val localSongsPlaylist = remember(state.playlists, searchQuery, selectedFilter) {
+                if (selectedFilter == PlaylistFilter.ALL || selectedFilter == PlaylistFilter.IMPORTED) {
+                    state.playlists.firstOrNull {
+                        it.mode == LOCAL_SONGS_MODE && it.matchesPlaylistSearch(searchQuery)
+                    }
+                } else null
             }
 
-            val filteredPlaylists = remember(state.playlists, searchQuery) {
-                state.playlists.filter {
-                    it.mode != LOCAL_SONGS_MODE && it.matchesPlaylistSearch(searchQuery)
-                }
+            val filteredPlaylists = remember(state.playlists, searchQuery, selectedFilter) {
+                state.playlists
+                    .filter { it.mode != LOCAL_SONGS_MODE }
+                    .filter { pl ->
+                        when (selectedFilter) {
+                            PlaylistFilter.ALL -> true
+                            PlaylistFilter.LIKED -> pl.mode == LIKED_SONGS_MODE || pl.title.equals("Liked Songs", ignoreCase = true) || pl.remotePlaylistId?.let(PlaylistImportManager::isYtLikedId) == true || pl.remotePlaylistId == "LM"
+                            PlaylistFilter.GENERATED -> pl.mode in GENERATED_MODES || pl.discoverSignature != null
+                            PlaylistFilter.YTMUSIC -> pl.isYouTubeOnly || pl.remotePlaylistId != null
+                            PlaylistFilter.SPOTIFY -> false
+                            PlaylistFilter.IMPORTED -> pl.mode == "imported" || pl.mode == "custom"
+                            PlaylistFilter.PINNED -> pl.isPinned
+                        }
+                    }
+                    .filter { it.matchesPlaylistSearch(searchQuery) }
             }
 
-            val filteredSpotifyPlaylists = remember(state.spotifyPlaylists, searchQuery) {
-                if (searchQuery.isBlank()) state.spotifyPlaylists
-                else state.spotifyPlaylists.filter {
-                    it.name.contains(searchQuery, ignoreCase = true)
+            val filteredSpotifyPlaylists = remember(state.spotifyPlaylists, searchQuery, selectedFilter) {
+                if (selectedFilter != PlaylistFilter.ALL && selectedFilter != PlaylistFilter.SPOTIFY && selectedFilter != PlaylistFilter.LIKED) {
+                    emptyList()
+                } else if (selectedFilter == PlaylistFilter.LIKED) {
+                    state.spotifyPlaylists.filter { it.id == "liked" && (searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true)) }
+                } else if (searchQuery.isBlank()) {
+                    state.spotifyPlaylists
+                } else {
+                    state.spotifyPlaylists.filter {
+                        it.name.contains(searchQuery, ignoreCase = true)
+                    }
                 }
             }
 
@@ -339,8 +492,14 @@ fun PlaylistScreen(
             val downloadedCount by viewModel.downloadedCount.collectAsStateWithLifecycle()
             // Downloads lives here now (it left the Home/Stats headers): always
             // shown, except while a search for something else is typed.
-            val showDownloadsCard = searchQuery.isBlank() ||
-                "downloads".contains(searchQuery.trim(), ignoreCase = true)
+            val showDownloadsCard = (searchQuery.isBlank() ||
+                "downloads".contains(searchQuery.trim(), ignoreCase = true)) &&
+                (selectedFilter == PlaylistFilter.ALL || selectedFilter == PlaylistFilter.IMPORTED)
+
+            val hasHeroRow = localSongsPlaylist != null || showDownloadsCard
+            val heroCardCount = (if (localSongsPlaylist != null) 1 else 0) + (if (showDownloadsCard) 1 else 0)
+            val totalPlaylistCount = effectiveSpotify.size + filteredPlaylists.size
+            val hasItemsBelow = totalPlaylistCount > 0
 
             Box(
                 modifier = Modifier
@@ -349,8 +508,8 @@ fun PlaylistScreen(
             ) {
                 when {
                     state.isLoading && state.playlists.isEmpty() && !state.isGenerating -> LoadingState()
-                    localSongsPlaylist == null && filteredPlaylists.isEmpty() && !state.isGenerating &&
-                        effectiveSpotify.isEmpty() && (downloadedCount == 0 || !showDownloadsCard) -> EmptyState()
+                    !hasHeroRow && filteredPlaylists.isEmpty() && !state.isGenerating &&
+                        effectiveSpotify.isEmpty() -> EmptyState()
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = FloatingNavDefaults.contentBottomPadding()),
                         verticalArrangement = Arrangement.spacedBy(com.lastwave.app.ui.common.GroupGap),
@@ -358,52 +517,51 @@ fun PlaylistScreen(
                             .fillMaxWidth()
                             .clip(TopCurvedSectionClipShape(horizontalInset = 16.dp, cornerRadius = 28.dp)),
                     ) {
-                        if (localSongsPlaylist != null) {
-                            val hasPlaylistsBelow = showDownloadsCard ||
-                                state.isGenerating ||
-                                state.justSavedBannerVisible ||
-                                effectiveSpotify.isNotEmpty() ||
-                                filteredPlaylists.isNotEmpty()
-                            item(key = "local_songs_hero", contentType = "local_songs_hero") {
-                                Box(
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .then(if (hasPlaylistsBelow) Modifier.padding(bottom = 13.dp) else Modifier),
-                                ) {
-                                    LocalSongsHeroCard(
-                                        playlist = localSongsPlaylist,
-                                        isPlaying = playbackState.isPlaying,
-                                        playbackSource = playbackState.sourceLabel,
-                                        onClick = { onOpenPlaylist(localSongsPlaylist.id) },
-                                        onEditCover = { coverEditorPlaylistId = localSongsPlaylist.id },
-                                        onPlay = {
-                                            musicPlayer.playQueue(
-                                                localSongsPlaylist.tracks.map(GeneratedTrack::toPlayableTrack),
-                                                startIndex = 0,
-                                                sourceLabel = localSongsPlaylist.title,
-                                                enableRadioContinuation = false,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
-
-                        if (showDownloadsCard) {
-                            val hasPlaylistsBelow = state.isGenerating ||
-                                state.justSavedBannerVisible ||
-                                effectiveSpotify.isNotEmpty() ||
-                                filteredPlaylists.isNotEmpty()
-                            item(key = "downloads_hero", contentType = "downloads_hero") {
-                                Box(
-                                    modifier = Modifier
-                                        .animateItem()
-                                        .then(if (hasPlaylistsBelow) Modifier.padding(bottom = 13.dp) else Modifier),
-                                ) {
-                                    DownloadsHeroCard(
-                                        downloadedCount = downloadedCount,
-                                        onClick = viewModel::openDownloads,
-                                    )
+                        if (hasHeroRow) {
+                            item(key = "heroes_side_by_side", contentType = "heroes_side_by_side") {
+                                Box(modifier = Modifier.animateItem()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (localSongsPlaylist != null) {
+                                            Box(Modifier.weight(1f)) {
+                                                LocalSongsHeroCard(
+                                                    playlist = localSongsPlaylist,
+                                                    isPlaying = playbackState.isPlaying,
+                                                    playbackSource = playbackState.sourceLabel,
+                                                    shape = heroPillShape(
+                                                        index = 0,
+                                                        count = heroCardCount,
+                                                        hasItemsBelow = hasItemsBelow,
+                                                    ),
+                                                    onClick = { onOpenPlaylist(localSongsPlaylist.id) },
+                                                    onPlay = {
+                                                        musicPlayer.playQueue(
+                                                            localSongsPlaylist.tracks.map(GeneratedTrack::toPlayableTrack),
+                                                            startIndex = 0,
+                                                            sourceLabel = localSongsPlaylist.title,
+                                                            enableRadioContinuation = false,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
+                                        if (showDownloadsCard) {
+                                            Box(Modifier.weight(1f)) {
+                                                DownloadsHeroCard(
+                                                    downloadedCount = downloadedCount,
+                                                    shape = heroPillShape(
+                                                        index = if (localSongsPlaylist != null) 1 else 0,
+                                                        count = heroCardCount,
+                                                        hasItemsBelow = hasItemsBelow,
+                                                    ),
+                                                    onClick = viewModel::openDownloads,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -435,7 +593,10 @@ fun PlaylistScreen(
                             }
                         }
 
-                        val groupedPlaylistCount = effectiveSpotify.size + filteredPlaylists.size
+                        fun playlistGroupPosition(index: Int): GroupPosition = when {
+                            hasHeroRow -> if (index == totalPlaylistCount - 1) GroupPosition.BOTTOM else GroupPosition.MIDDLE
+                            else -> com.lastwave.app.ui.common.groupPositionFor(index, totalPlaylistCount)
+                        }
 
                         if (effectiveSpotify.isNotEmpty()) {
                             itemsIndexed(
@@ -445,7 +606,7 @@ fun PlaylistScreen(
                                 Box(Modifier.animateItem()) {
                                     SpotifyPlaylistCard(
                                         playlist = pl,
-                                        position = com.lastwave.app.ui.common.groupPositionFor(index, groupedPlaylistCount),
+                                        position = playlistGroupPosition(index),
                                         onClick = {
                                             val routeId = if (pl.id == "liked") "sp_liked" else "sp_${pl.id}"
                                             onOpenFeedPlaylist(routeId)
@@ -465,7 +626,7 @@ fun PlaylistScreen(
                                 PlaylistCard(
                                     playlist = playlist,
                                     isNewest = isNewest,
-                                    position = com.lastwave.app.ui.common.groupPositionFor(globalIndex, groupedPlaylistCount),
+                                    position = playlistGroupPosition(globalIndex),
                                     isRegenerating = state.regeneratingId == playlist.id,
                                     currentTrack = playbackState.current,
                                     isPlaying = playbackState.isPlaying,
@@ -675,7 +836,7 @@ fun PlaylistScreen(
     menuTarget?.let { (playlistId, track) ->
         TrackContextMenuSheet(
             target = TrackMenuTarget.Track(track.name, track.artist, track.url),
-            capabilities = TrackMenuCapabilities(showCopyActions = true, showDeleteScrobble = true),
+            capabilities = TrackMenuCapabilities(showDeleteScrobble = true),
             playbackSourceLabel = state.playlists.firstOrNull { it.id == playlistId }?.title ?: "Playlists",
             onDismiss = { menuTarget = null },
             onDeleteScrobble = { name, artist -> viewModel.deleteScrobble(name, artist) },

@@ -4,10 +4,8 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,12 +27,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -43,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import com.lastwave.app.data.generate.youtubeVideoIdOrNull
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -58,6 +57,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import com.lastwave.app.ui.common.TrackMiniTrayData
+import com.lastwave.app.ui.common.TrackMiniTraySheet
 import androidx.compose.ui.unit.dp
 import com.lastwave.app.R
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -78,6 +79,7 @@ import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMenuCapabilities
 import com.lastwave.app.ui.common.TrackMenuTarget
 import com.lastwave.app.ui.common.groupShape
+import com.lastwave.app.ui.common.rememberAmbientFloat
 import com.lastwave.app.ui.player.LocalMiniPlayerScrollClearance
 import com.lastwave.app.ui.player.LocalMusicPlayer
 import com.lastwave.app.ui.theme.ExpressivePillShape
@@ -91,8 +93,7 @@ private fun shimmerBrush(): () -> Brush {
         highlight.copy(alpha = 0.85f),
         base.copy(alpha = 0.35f),
     )
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translateAnim = transition.animateFloat(
+    val translateAnim = rememberAmbientFloat(
         initialValue = -400f,
         targetValue = 1200f,
         animationSpec = infiniteRepeatable(
@@ -125,6 +126,7 @@ fun DiscoverScreen(onBack: () -> Unit = {}, viewModel: DiscoverViewModel = hiltV
     val playbackState by musicPlayer.listPlaybackState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var menuTrack by remember { mutableStateOf<GeneratedTrack?>(null) }
+    var miniTrayTrack by remember { mutableStateOf<TrackMiniTrayData?>(null) }
     val playbackQueue = remember(state.tracks) { state.tracks.map(GeneratedTrack::toPlayableTrack) }
     val playFromDiscover: (GeneratedTrack) -> Unit = { track ->
         val index = state.tracks.indexOfFirst { it.key == track.key }.coerceAtLeast(0)
@@ -157,8 +159,8 @@ fun DiscoverScreen(onBack: () -> Unit = {}, viewModel: DiscoverViewModel = hiltV
             subtitle = "Discover fresh tracks",
             onBack = onBack,
             actions = {
-                HeaderActionIcon(Icons.Filled.BookmarkAdd, "Save as playlist", viewModel::saveAsPlaylist)
-                HeaderActionIcon(Icons.Filled.Shuffle, "Shuffle Recommendations", viewModel::surpriseMe)
+                HeaderActionIcon(Icons.Rounded.BookmarkAdd, "Save as playlist", viewModel::saveAsPlaylist)
+                HeaderActionIcon(Icons.Rounded.Shuffle, "Shuffle Recommendations", viewModel::surpriseMe)
             },
         )
             },
@@ -236,6 +238,17 @@ fun DiscoverScreen(onBack: () -> Unit = {}, viewModel: DiscoverViewModel = hiltV
                                 isPlaying = isPlayingThisSong,
                                 onPlay = { playFromDiscover(track) },
                                 onMenu = { menuTrack = track },
+                                onLongClick = {
+                                    miniTrayTrack = TrackMiniTrayData(
+                                        title = track.name,
+                                        artist = track.artist,
+                                        artworkUrl = track.artworkUrl,
+                                        sourceLabel = "Discover",
+                                        videoId = track.youtubeVideoIdOrNull(),
+                                        durationMs = track.durationMs,
+                                        onPlay = { playFromDiscover(track) },
+                                    )
+                                },
                                 modifier = Modifier,
                             )
                         }
@@ -267,9 +280,16 @@ fun DiscoverScreen(onBack: () -> Unit = {}, viewModel: DiscoverViewModel = hiltV
     menuTrack?.let { track ->
         TrackContextMenuSheet(
             target = TrackMenuTarget.Track(track.name, track.artist, track.url),
-            capabilities = TrackMenuCapabilities(showCopyActions = true, showDeleteScrobble = true),
+            capabilities = TrackMenuCapabilities(showDeleteScrobble = true),
             onPlayInLastWave = { playFromDiscover(track) },
             onDismiss = { menuTrack = null },
+        )
+    }
+
+    miniTrayTrack?.let { tray ->
+        TrackMiniTraySheet(
+            data = tray,
+            onDismiss = { miniTrayTrack = null },
         )
     }
 }
@@ -281,6 +301,7 @@ private fun DiscoverCard(
     isPlaying: Boolean,
     onPlay: () -> Unit,
     onMenu: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     com.lastwave.app.ui.common.ExpressiveGroupTrackRow(
@@ -289,6 +310,7 @@ private fun DiscoverCard(
         position = position,
         isPlaying = isPlaying,
         onClick = onPlay,
+        onLongClick = onLongClick,
         modifier = modifier,
         leading = {
             Box(modifier = Modifier.size(52.dp)) {
@@ -296,7 +318,7 @@ private fun DiscoverCard(
                     name = track.name,
                     artist = track.artist,
                     embeddedUrl = track.artworkUrl,
-                    fallbackIcon = if (isPlaying) Icons.Filled.GraphicEq else Icons.Filled.MusicNote,
+                    fallbackIcon = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
                     modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)),
                 )
                 if (isPlaying) {

@@ -593,7 +593,6 @@
     <string name="menu_copy_link">Sao chép liên kết</string>
     <string name="link_copied">Đã sao chép liên kết vào bộ nhớ tạm</string>
     <string name="menu_refresh_artwork">Làm mới ảnh bìa</string>
-    <string name="menu_copy_song">Sao chép bài hát</string>
     <string name="menu_details_specs">Chi tiết &amp; thông số âm thanh</string>
     <string name="menu_dont_recommend">Không đề xuất lại</string>
     <string name="menu_remove_from_playlist">Xóa khỏi danh sách phát</string>
@@ -938,9 +937,9 @@
     <string name="set_lfm_remove">Gỡ</string>
     <string name="set_lfm_key_label">Khóa API</string>
     <string name="set_lfm_key_saved">Khóa của bạn đã được lưu</string>
-    <string name="set_lfm_key_hint">Bắt buộc — lấy khóa miễn phí rồi dán vào đây</string>
-    <string name="set_lfm_get">Lấy khóa miễn phí tại last.fm/api →</string>
-    <string name="set_lfm_how">Cách lấy khóa miễn phí →</string>
+    <string name="set_lfm_key_hint">Bắt buộc — lấy khóa rồi dán vào đây</string>
+    <string name="set_lfm_get">Lấy khóa tại last.fm/api →</string>
+    <string name="set_lfm_how">Cách lấy khóa →</string>
     <string name="set_lfm_disc_title">Ngắt kết nối Last.fm?</string>
     <string name="set_lfm_disc_text">Scrobble toàn cầu sẽ tạm dừng. Thống kê của bạn chuyển sang lịch sử nghe cục bộ — không có gì bị xóa.</string>
     <string name="set_lfm_disc_btn">Ngắt kết nối</string>

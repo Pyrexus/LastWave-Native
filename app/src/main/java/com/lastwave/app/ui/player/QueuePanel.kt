@@ -2,8 +2,8 @@
 
 package com.lastwave.app.ui.player
 
-import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.rounded.AddCircleOutline
+import androidx.compose.material.icons.rounded.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
@@ -27,7 +27,7 @@ import com.lastwave.app.playback.haptics.MusicHapticsConfig
 import com.lastwave.app.playback.haptics.MusicHapticsEngineMode
 import com.lastwave.app.playback.haptics.MusicHapticsIntensity
 import com.lastwave.app.playback.haptics.MusicHapticsMode
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
@@ -123,45 +123,46 @@ import coil.compose.AsyncImage
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.AllInclusive
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.ClearAll
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.FormatQuote
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Headphones
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.VolumeMute
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.VolumeMute
+import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -339,6 +340,7 @@ internal fun QueuePanel(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     var draggingKey by remember { mutableStateOf<String?>(null) }
+    var draggingIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var dragStartOffsetY by remember { mutableFloatStateOf(0f) }
     var menuIndex by remember { mutableStateOf<Int?>(null) }
@@ -370,7 +372,9 @@ internal fun QueuePanel(
         val source = currentQueueKeys.indexOf(key)
         val visible = listState.layoutInfo.visibleItemsInfo
         val draggedInfo = visible.firstOrNull { it.key == key } ?: return
-        if (source !in currentQueue.indices || draggedInfo.index != source) return
+        // Wait for both composition and layout to acknowledge the last move; otherwise
+        // another pointer/scroll callback can move the neighbor now at the old index.
+        if (source !in currentQueue.indices || source != draggingIndex || draggedInfo.index != source) return
         val center = dragStartOffsetY + dragOffsetY + draggedInfo.size / 2f
         val target = visible.firstOrNull { info ->
             info.index != source && info.index in currentQueue.indices &&
@@ -380,16 +384,21 @@ internal fun QueuePanel(
         } ?: return
         // Keep the viewport fixed when the first visible song changes index.
         listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+        draggingIndex = target.index
         player.moveQueueItem(source, target.index)
         runCatching { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) }
     }
     // Abort a stale drag if the queue itself changes underneath us
     // (track ended, clear-upcoming, fresh playQueue, …).
     LaunchedEffect(queueKeys) {
-        if (draggingKey != null && draggingKey !in queueKeys) {
+        val key = draggingKey ?: return@LaunchedEffect
+        if (key !in queueKeys) {
             cancelEdgeScroll()
             draggingKey = null
             dragOffsetY = 0f
+        } else {
+            // A rejected move would otherwise leave the move guard waiting on an index that never arrives.
+            draggingIndex = queueKeys.indexOf(key)
         }
     }
     // Follow the now-playing song in long queues: auto-scroll on every track
@@ -405,13 +414,6 @@ internal fun QueuePanel(
         val target = state.currentIndex.coerceIn(0, state.queue.size - 1)
         runCatching { listState.animateScrollToItem(target) }
     }
-    // True upcoming play order (shuffle/repeat aware). Under shuffle the list
-    // below stays in playlist order, so without this strip you can never tell
-    // what plays next â€” and Play-next adds look "lost".
-    val shuffleUpcoming = remember(state.queue, state.currentIndex, state.shuffleEnabled, state.repeatMode) {
-        if (state.shuffleEnabled) runCatching { player.peekUpcomingIndices(3) }.getOrDefault(emptyList())
-        else emptyList()
-    }.filter { it in state.queue.indices && it != state.currentIndex }
 
     var recentlyRemoved by remember { mutableStateOf<Pair<PlayableTrack, Int>?>(null) }
     var undoJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -442,7 +444,7 @@ internal fun QueuePanel(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.AllInclusive,
+                            imageVector = Icons.Rounded.AllInclusive,
                             contentDescription = "Unlimited queue",
                             tint = Color.White.copy(alpha = 0.55f),
                             modifier = Modifier.size(13.dp),
@@ -457,27 +459,6 @@ internal fun QueuePanel(
             }
             IconButton(
                 onClick = {
-                    isQueueLockedState = !isQueueLockedState
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                },
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(
-                        if (isQueueLocked) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                        else Color.White.copy(alpha = 0.14f)
-                    ),
-            ) {
-                Icon(
-                    imageVector = if (isQueueLocked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    contentDescription = if (isQueueLocked) "Unlock queue" else "Lock queue",
-                    tint = if (isQueueLocked) MaterialTheme.colorScheme.primary
-                    else Color.White.copy(alpha = 0.90f),
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            IconButton(
-                onClick = {
                     userScrollHoldUntil = 0L
                     scope.launch { listState.animateScrollToItem(state.currentIndex.coerceAtLeast(0)) }
                 },
@@ -488,7 +469,7 @@ internal fun QueuePanel(
                     .background(Color.White.copy(alpha = 0.14f)),
             ) {
                 Icon(
-                    Icons.Filled.Visibility,
+                    Icons.Rounded.Visibility,
                     "Scroll to current song",
                     tint = Color.White.copy(alpha = 0.90f),
                 )
@@ -506,74 +487,12 @@ internal fun QueuePanel(
                     .background(Color.White.copy(alpha = 0.14f)),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.ClearAll,
+                    imageVector = Icons.Rounded.Delete,
                     contentDescription = "Clear queue except playing song",
                     tint = if (state.queue.size > 1 && !isQueueLocked) Color.White.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.35f),
                 )
             }
 
-        }
-        if (shuffleUpcoming.isNotEmpty()) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    "Up next in shuffle order",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.60f),
-                    fontWeight = FontWeight.Bold,
-                )
-                shuffleUpcoming.forEachIndexed { order, queueIndex ->
-                    val item = state.queue[queueIndex]
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { player.seekToQueueItem(queueIndex) }
-                            .padding(horizontal = 4.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            "${order + 1}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.width(20.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        PlayerArtwork(item, Modifier.size(36.dp), 8.dp)
-                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                            Text(
-                                item.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.92f),
-                            )
-                            Text(
-                                item.artist,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.60f),
-                            )
-                        }
-                        Text(
-                            "#${queueIndex + 1}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.40f),
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
         }
         LazyColumn(
             state = listState,
@@ -670,7 +589,7 @@ internal fun QueuePanel(
                                     contentAlignment = Alignment.CenterEnd
                                 ) {
                                     Icon(
-                                        Icons.Filled.DeleteOutline,
+                                        Icons.Rounded.DeleteOutline,
                                         contentDescription = stringResource(com.lastwave.app.R.string.player_delete_cd),
                                         tint = MaterialTheme.colorScheme.onErrorContainer,
                                     )
@@ -729,14 +648,14 @@ internal fun QueuePanel(
                                         modifier = Modifier.size(36.dp)
                                     ) {
                                         Icon(
-                                            Icons.Filled.MoreVert,
+                                            Icons.Rounded.MoreVert,
                                             contentDescription = stringResource(com.lastwave.app.R.string.player_menu_cd),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     if (!isQueueLocked) {
                                         Icon(
-                                            Icons.Filled.DragHandle,
+                                            Icons.Rounded.DragHandle,
                                             stringResource(com.lastwave.app.R.string.queue_drag_hint),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (isDragging) 1f else 0.6f),
                                             modifier = Modifier
@@ -754,6 +673,7 @@ internal fun QueuePanel(
                                                             val info = listState.layoutInfo.visibleItemsInfo
                                                                 .firstOrNull { it.key == stableKey } ?: return@detectDragGestures
                                                             draggingKey = stableKey
+                                                            draggingIndex = info.index
                                                             dragStartOffsetY = info.offset + rowOffsetY.value
                                                             dragOffsetY = 0f
                                                             cancelEdgeScroll()
@@ -873,7 +793,7 @@ internal fun QueuePanel(
         if (itemTrack != null) {
             com.lastwave.app.ui.common.TrackContextMenuSheet(
                 target = com.lastwave.app.ui.common.TrackMenuTarget.Track(itemTrack.title, itemTrack.artist, itemTrack.album ?: ""),
-                capabilities = com.lastwave.app.ui.common.TrackMenuCapabilities(showCopyActions = true),
+                capabilities = com.lastwave.app.ui.common.TrackMenuCapabilities(),
                 playableTrack = itemTrack,
                 onDismiss = { menuIndex = null },
                 onRemoveFromQueue = if (isQueueLocked) null else ({ player.removeQueueItem(index) })

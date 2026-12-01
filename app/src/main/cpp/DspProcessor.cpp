@@ -1,3 +1,23 @@
+/*
+ * Copyright (C) 2026 LastWave Authors (https://github.com/Clash-Projects/LastWave-Native)
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ * This file is part of LastWave.
+ *
+ * LastWave is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3 of the License.
+ *
+ * LastWave is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with LastWave. If not, see <https://www.gnu.org/licenses/>.
+ */
+
 #include "DspProcessor.h"
 
 #include <algorithm>
@@ -415,6 +435,8 @@ void DspProcessor::process(
         return;
     }
 
+    // Once per block: an acquire load per frame is a barrier on ARM.
+    const float targetClarityMix = targetClarityWet_.load(std::memory_order_acquire);
     for (std::int32_t frame = 0; frame < frameCount; ++frame) {
         if (currentWet_ < target) {
             currentWet_ = std::min(target, currentWet_ + rampPerFrame_);
@@ -424,7 +446,6 @@ void DspProcessor::process(
         // Clarity wet/dry mix follows the same 50 ms ramp so mix and preset
         // moves never click. At the default 1.0 the factor stays exactly
         // 1.0, keeping the output bit-identical.
-        const float targetClarityMix = targetClarityWet_.load(std::memory_order_acquire);
         if (currentClarityWet_ < targetClarityMix) {
             currentClarityWet_ = std::min(targetClarityMix, currentClarityWet_ + rampPerFrame_);
         } else if (currentClarityWet_ > targetClarityMix) {

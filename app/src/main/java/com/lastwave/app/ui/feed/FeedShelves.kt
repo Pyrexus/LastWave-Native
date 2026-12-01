@@ -2,7 +2,7 @@ package com.lastwave.app.ui.feed
 
 import androidx.activity.compose.BackHandler
 import com.lastwave.app.playback.toPlayableTrack
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,36 +36,35 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.AllInclusive
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.WbSunny
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.ThumbUp
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Mic
 import com.lastwave.app.data.music.toYouTubeMusicTrack
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NewReleases
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material.icons.filled.Whatshot
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,6 +84,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.lastwave.app.ui.theme.liquidGlassSource
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -103,7 +109,6 @@ import com.lastwave.app.ui.navigation.resolveFeedTapAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -159,6 +164,7 @@ import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ExpressiveHeader
 import com.lastwave.app.ui.common.ExpressiveShuffleButton
 import com.lastwave.app.ui.common.HeaderActionIcon
+import com.lastwave.app.ui.common.LocalAmbientAnimationsActive
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMiniTrayData
 import com.lastwave.app.ui.common.TrackMiniTraySheet
@@ -201,8 +207,14 @@ internal fun HomeShelfCard(
     modifier: Modifier = Modifier,
 ) {
     if (shelf.items.isEmpty()) return
+    // A tall community card (cover + 3 song rows) among other cards left a blank
+    // band under the short ones, so a mixed row shows it as a square card.
+    // Videos keep their 16:9 card.
+    val mixedCards = remember(shelf.items) {
+        shelf.items.map { com.lastwave.app.ui.feed.cards.selectCardVariant(it) }.distinct().size > 1
+    }
     if (com.lastwave.app.data.music.isDailyDiscoverShelf(shelf) ||
-        shelf.items.any { com.lastwave.app.data.music.isCommunityPlaylistItem(it) }) {
+        (!mixedCards && shelf.items.any { com.lastwave.app.data.music.isCommunityPlaylistItem(it) })) {
         CommunityDiscoverShelf(
             shelf = shelf, onPlayTrack = onPlayTrack, onPlayTracksQueue = onPlayTracksQueue,
             onPlayPlaylist = onPlayPlaylist, onOpenPlaylist = onOpenFeedPlaylist,
@@ -282,6 +294,7 @@ internal fun HomeShelfCard(
                                 onOpenPodcastShow = onOpenPodcastShow,
                                 onTrackMenu = onTrackMenu,
                                 onPlayPodcastEpisode = { ep -> onPlayPodcastEpisode(ep, episodesInShelf, shelf.title) },
+                                squareCommunity = mixedCards,
                             )
                         }
                     }
@@ -301,8 +314,14 @@ internal fun NativeShelfItemCard(
     onOpenPodcastShow: (String) -> Unit = {},
     onTrackMenu: (YouTubeMusicTrack) -> Unit = {},
     onPlayPodcastEpisode: ((HomeShelfItem.PodcastEpisode) -> Unit)? = null,
+    squareCommunity: Boolean = false,
 ) {
-    when (val variant = com.lastwave.app.ui.feed.cards.selectCardVariant(shelfItem)) {
+    val variant = com.lastwave.app.ui.feed.cards.selectCardVariant(shelfItem).let {
+        if (squareCommunity && it == com.lastwave.app.ui.feed.cards.HomeCardVariant.COMMUNITY) {
+            com.lastwave.app.ui.feed.cards.HomeCardVariant.SQUARE
+        } else it
+    }
+    when (variant) {
         com.lastwave.app.ui.feed.cards.HomeCardVariant.PODCAST_EPISODE -> PodcastEpisodeItemCard(
             shelfItem = shelfItem,
             shelfTitle = shelfTitle,
@@ -399,7 +418,7 @@ internal fun PodcastGuestEmptyState(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Icon(
-            imageVector = Icons.Filled.Mic,
+            imageVector = Icons.Rounded.Mic,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(40.dp),
@@ -417,6 +436,53 @@ internal fun PodcastGuestEmptyState(
             Text("Log in to YouTube Music")
         }
     }
+}
+
+private const val SPOTLIGHT_AUTO_ADVANCE_MS = 5_000L
+
+/** Pages through [items]; auto-slides every 5s unless touched, hidden, backgrounded or animations are off. */
+@Composable
+internal fun SpotlightPager(items: List<FeedSpotlight>, card: @Composable (FeedSpotlight) -> Unit) {
+    if (items.size < 2) {
+        items.firstOrNull()?.let { card(it) }
+        return
+    }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // Endless pager so the last card slides forward into the first one.
+    val start = Int.MAX_VALUE / 2 - (Int.MAX_VALUE / 2) % items.size
+    val pagerState = rememberPagerState(initialPage = start) { Int.MAX_VALUE }
+    val dragged by pagerState.interactionSource.collectIsDraggedAsState()
+    var touching by remember { mutableStateOf(false) }
+    var resumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            resumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val reduceMotion = remember {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+    val active = resumed && LocalAmbientAnimationsActive.current && !dragged && !touching && !reduceMotion
+    // Off-screen cards leave the lazy list, which cancels this effect. Keyed on the settled page
+    // so a manual swipe restarts the 5s timer.
+    LaunchedEffect(active, pagerState.settledPage) {
+        if (!active) return@LaunchedEffect
+        delay(SPOTLIGHT_AUTO_ADVANCE_MS)
+        pagerState.animateScrollToPage(pagerState.settledPage + 1, animationSpec = tween(600))
+    }
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    touching = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                }
+            }
+        },
+    ) { page -> card(items[page % items.size]) }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -439,7 +505,7 @@ internal fun SpotlightHeroCard(
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     )
     Surface(
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 2.dp,
         modifier = Modifier
@@ -463,10 +529,12 @@ internal fun SpotlightHeroCard(
                     model = spotlight.artworkUrl,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
+                    // Paint alpha, not Modifier.alpha: a layer alpha re-rendered the
+                    // full-width card offscreen on every frame Home was drawn.
+                    alpha = 0.28f,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
-                        .alpha(0.28f),
+                        .height(120.dp),
                 )
             }
             Box(
@@ -486,7 +554,7 @@ internal fun SpotlightHeroCard(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
-                            Icons.Filled.AutoAwesome,
+                            Icons.Rounded.AutoAwesome,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(12.dp),
@@ -546,7 +614,7 @@ internal fun SpotlightHeroCard(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
                                 Icon(
-                                    Icons.Filled.MusicNote,
+                                    Icons.Rounded.MusicNote,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     modifier = Modifier.size(14.dp),
@@ -579,7 +647,7 @@ internal fun SpotlightHeroCard(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f).height(42.dp),
                     ) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(stringResource(R.string.feed_artist_radio), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                     }
@@ -669,7 +737,7 @@ internal fun ArtistAvatarCard(
                     modifier = Modifier.align(Alignment.BottomEnd),
                 ) {
                     Icon(
-                        Icons.Filled.Whatshot,
+                        Icons.Rounded.Whatshot,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.padding(4.dp).size(12.dp),
@@ -842,7 +910,7 @@ internal fun FeedSectionHeader(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        Icons.AutoMirrored.Filled.ArrowForwardIos,
+                        Icons.AutoMirrored.Rounded.ArrowForwardIos,
                         contentDescription = stringResource(R.string.feed_see_all),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(15.dp),

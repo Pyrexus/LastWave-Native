@@ -23,8 +23,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Share
 import com.lastwave.app.ui.player.lyricsshare.ShareLyricsDialog
 import com.lastwave.app.ui.player.lyricsshare.TrackInfo
 import com.lastwave.app.ui.player.lyricsshare.buildLyricsSnapshot
@@ -59,20 +59,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lyrics
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.MusicOff
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.SyncDisabled
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Translate
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MusicOff
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SyncDisabled
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -175,6 +175,13 @@ internal data class LyricsAlignment(
 
 internal val LocalLyricsAlignment = androidx.compose.runtime.compositionLocalOf { LyricsAlignment() }
 
+internal data class LyricsStyleState(
+    val style: LyricsStyle = LyricsStyle.DEFAULT,
+    val onStyleChange: ((LyricsStyle) -> Unit)? = null,
+)
+
+internal val LocalLyricsStyleState = androidx.compose.runtime.compositionLocalOf { LyricsStyleState() }
+
 /** Line falloff by distance from the active row: alpha and soften radius.
  *  Past the end of the array the last value holds, so distance never needs a
  *  branch. The active line's own scale (1.0) lives with the row code. */
@@ -212,8 +219,8 @@ internal const val LYRIC_IDLE_TEXT_ALPHA = 0.85f
 /** Unsung part of a lit word-synced row; matches an idle row one step away. */
 internal const val LYRIC_LIT_BASE_ALPHA = 0.42f
 
-/** How far a syllable rises while it is sung. */
-internal val LYRIC_LIFT = 3.dp
+/** How far a syllable rises while it is sung. Capped to 2.5.dp to prevent clipping preceding lines. */
+internal val LYRIC_LIFT = 2.5.dp
 
 /** Height of the instrumental-break dots row while it is open. */
 internal val LYRIC_INTERLUDE_HEIGHT = 44.dp

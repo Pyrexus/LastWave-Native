@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,34 +42,34 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.foundation.clickable
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -93,6 +94,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -253,7 +255,7 @@ internal fun PlaylistCard(
                     if (playlist.isPinned) {
                         Spacer(Modifier.width(6.dp))
                         Icon(
-                            Icons.Filled.PushPin,
+                            Icons.Rounded.PushPin,
                             contentDescription = stringResource(R.string.pl_pinned_cd),
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),
@@ -291,7 +293,7 @@ internal fun PlaylistCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            Icons.Filled.PlayArrow,
+                            Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(R.string.pl_play_cd),
                             modifier = Modifier.size(20.dp),
                         )
@@ -304,7 +306,7 @@ internal fun PlaylistCard(
             Box {
                 IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
                     Icon(
-                        Icons.Filled.MoreVert,
+                        Icons.Rounded.MoreVert,
                         contentDescription = stringResource(R.string.pl_options_cd),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -320,39 +322,39 @@ internal fun PlaylistCard(
                 ) {
                     DropdownMenuItem(
                         text = { Text(if (playlist.isPinned) stringResource(R.string.pl_unpin) else stringResource(R.string.pl_pin)) },
-                        leadingIcon = { Icon(Icons.Filled.PushPin, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
                         onClick = { onTogglePin(); menuExpanded = false },
                     )
                     val isLocalSongs = playlist.mode == com.lastwave.app.data.playlist.LOCAL_SONGS_MODE
                     if (!isLocalSongs) DropdownMenuItem(
                         text = { Text(stringResource(R.string.pl_download_all)) },
-                        leadingIcon = { Icon(Icons.Filled.Download, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                         onClick = { onDownload(); menuExpanded = false },
                     )
                     if (playlist.isYouTubeOnly) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.pl_make_local)) },
-                            leadingIcon = { Icon(Icons.Filled.BookmarkAdd, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Rounded.BookmarkAdd, contentDescription = null) },
                             onClick = { onMakeLocal(); menuExpanded = false },
                         )
                     } else {
                         if (playlist.mode != LIKED_SONGS_MODE && !isLocalSongs) {
                             DropdownMenuItem(
                                 text = { Text(if (isRegenerating) stringResource(R.string.pl_regenerating) else stringResource(R.string.pl_regenerate)) },
-                                leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
                                 enabled = !isRegenerating,
                                 onClick = { onRegenerate(); menuExpanded = false },
                             )
                         }
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.pl_change_cover)) },
-                            leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Rounded.PhotoLibrary, contentDescription = null) },
                             onClick = { onEditCover(); menuExpanded = false },
                         )
                         if (playlist.mode != LIKED_SONGS_MODE) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.common_rename)) },
-                                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                                 onClick = { onRename(); menuExpanded = false },
                             )
                         }
@@ -360,13 +362,13 @@ internal fun PlaylistCard(
                     if (!playlist.isYouTubeOnly) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.common_export)) },
-                            leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                            leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
                             onClick = { onExport(); menuExpanded = false },
                         )
                     }
                     if (!isLocalSongs) DropdownMenuItem(
                         text = { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) },
-                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                        leadingIcon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                         onClick = { onDelete(); menuExpanded = false },
                     )
                 }
@@ -375,11 +377,16 @@ internal fun PlaylistCard(
     }
 }
 
-/** Library's Downloads entry: the same big card as Local songs, opening the Downloads screen. */
+/** Shared hero card for Library's top shortcuts (Local songs & Downloads) using consistent theme accent colors. */
 @Composable
-internal fun DownloadsHeroCard(
-    downloadedCount: Int,
+private fun LibraryHeroCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    shape: androidx.compose.ui.graphics.Shape,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badgeOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -387,15 +394,15 @@ internal fun DownloadsHeroCard(
     val cardScale by animateFloatAsState(
         targetValue = if (isPressed) 0.98f else 1f,
         animationSpec = ExpressiveMotion.spatialFast(),
-        label = "downloadsHeroScale",
+        label = "libraryHeroScale",
     )
-    val contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+    val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
 
     Card(
-        shape = RoundedCornerShape(GroupOuterRadius),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
                 scaleX = cardScale
@@ -409,260 +416,99 @@ internal fun DownloadsHeroCard(
                     haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
                     onClick()
                 }
-                .padding(horizontal = 18.dp, vertical = 18.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(68.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiary,
-                        modifier = Modifier.size(30.dp),
-                    )
+            Box(Modifier.size(52.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                 }
+                badgeOverlay?.invoke(this)
             }
 
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(12.dp))
 
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Saved for offline",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
                     color = contentColor.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "Downloads",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (downloadedCount > 0) {
-                        stringResource(R.string.pd_track_count, downloadedCount)
-                    } else {
-                        "Nothing downloaded yet"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = contentColor.copy(alpha = 0.82f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
-
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                contentDescription = null,
-                tint = contentColor.copy(alpha = 0.7f),
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Library's Downloads entry: side-by-side hero card opening the Downloads screen. */
+@Composable
+internal fun DownloadsHeroCard(
+    downloadedCount: Int,
+    onClick: () -> Unit,
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(GroupOuterRadius),
+    modifier: Modifier = Modifier,
+) {
+    LibraryHeroCard(
+        title = "Downloads",
+        subtitle = if (downloadedCount > 0) stringResource(R.string.pd_track_count, downloadedCount) else "0 tracks",
+        icon = Icons.Rounded.Download,
+        shape = shape,
+        onClick = onClick,
+        modifier = modifier,
+    )
+}
+
 @Composable
 internal fun LocalSongsHeroCard(
     playlist: SavedPlaylist,
     isPlaying: Boolean,
     playbackSource: String,
     onClick: () -> Unit,
-    onEditCover: () -> Unit,
-    onPlay: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onPlay: () -> Unit = {},
+    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(GroupOuterRadius),
+    modifier: Modifier = Modifier,
 ) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val isThisPlaylistPlaying = isPlaying && playbackSource == playlist.title
-    var menuExpanded by remember { mutableStateOf(false) }
-
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val playInteractionSource = remember { MutableInteractionSource() }
-    val isPlayPressed by playInteractionSource.collectIsPressedAsState()
-
-    val cardScale by animateFloatAsState(
-        targetValue = if (isPressed) 0.98f else 1f,
-        animationSpec = ExpressiveMotion.spatialFast(),
-        label = "localHeroScale",
-    )
-    val playScale by animateFloatAsState(
-        targetValue = if (isPlayPressed) 0.88f else 1f,
-        animationSpec = ExpressiveMotion.spatialFast(),
-        label = "localHeroPlayScale",
-    )
-    val containerColor by animateColorAsState(
-        targetValue = if (isThisPlaylistPlaying) {
-            MaterialTheme.colorScheme.primaryContainer
+    LibraryHeroCard(
+        title = "Local songs",
+        subtitle = if (playlist.tracks.isNotEmpty()) {
+            stringResource(R.string.pd_track_count, playlist.tracks.size)
         } else {
-            MaterialTheme.colorScheme.secondaryContainer
+            stringResource(R.string.local_choose_folder)
         },
-        animationSpec = ExpressiveMotion.effectsDefault(),
-        label = "localHeroBg",
+        icon = Icons.Rounded.FolderOpen,
+        shape = shape,
+        onClick = onClick,
+        modifier = modifier,
+        badgeOverlay = if (isThisPlaylistPlaying) {
+            {
+                com.lastwave.app.ui.player.PlayingWaveBars(
+                    Modifier.align(Alignment.BottomEnd).padding(3.dp).size(20.dp, 16.dp),
+                )
+            }
+        } else null,
     )
-    val contentColor = if (isThisPlaylistPlaying) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    }
-
-    Card(
-        shape = RoundedCornerShape(GroupOuterRadius),
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = cardScale
-                scaleY = cardScale
-            },
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .combinedClickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
-                        onClick()
-                    },
-                )
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(68.dp)) {
-                if (!playlist.customCoverUri.isNullOrBlank() || playlist.tracks.isNotEmpty()) {
-                    PlaylistCover(playlist = playlist, modifier = Modifier.fillMaxSize(), cornerRadius = 18.dp)
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Filled.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(30.dp),
-                            )
-                        }
-                    }
-                }
-                if (isThisPlaylistPlaying) {
-                    com.lastwave.app.ui.player.PlayingWaveBars(
-                        Modifier.align(Alignment.BottomEnd).padding(4.dp).size(24.dp, 18.dp),
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(16.dp))
-
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.local_panel_title),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = playlist.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = contentColor,
-                    // Two lines, not one: between the cover and the play button a
-                    // single titleLarge line cut the name down to "Local…".
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (playlist.tracks.isNotEmpty()) {
-                        stringResource(R.string.pd_track_count, playlist.tracks.size)
-                    } else {
-                        stringResource(R.string.local_choose_folder)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = contentColor.copy(alpha = 0.82f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            if (playlist.tracks.isNotEmpty()) {
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    onClick = {
-                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
-                        onPlay()
-                    },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    interactionSource = playInteractionSource,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .graphicsLayer {
-                            scaleX = playScale
-                            scaleY = playScale
-                        },
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(R.string.pl_play_cd),
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                Box {
-                    IconButton(onClick = { menuExpanded = true }) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.pl_options_cd),
-                            tint = contentColor.copy(alpha = 0.78f),
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                        shape = RoundedCornerShape(22.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        tonalElevation = 4.dp,
-                        shadowElevation = 10.dp,
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.pl_change_cover)) },
-                            leadingIcon = { Icon(Icons.Filled.PhotoLibrary, contentDescription = null) },
-                            onClick = { onEditCover(); menuExpanded = false },
-                        )
-                    }
-                }
-            } else {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                    contentDescription = null,
-                    tint = contentColor.copy(alpha = 0.7f),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -728,7 +574,7 @@ internal fun SpotifyPlaylistCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Favorite,
+                            imageVector = Icons.Rounded.Favorite,
                             contentDescription = null,
                             modifier = Modifier.size(26.dp),
                             tint = androidx.compose.ui.graphics.Color.White,
@@ -749,7 +595,7 @@ internal fun SpotifyPlaylistCard(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                             contentDescription = null,
                             modifier = Modifier.size(26.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -119,6 +119,12 @@
     <string name="settings_lastwave_theme_sub">Bespoke logo palette • Electric Lime &amp; Obsidian Teal</string>
     <string name="settings_amoled">AMOLED Mode</string>
     <string name="settings_amoled_sub">Pure black background (Dark mode only)</string>
+    <string name="settings_legacy_colors">Use legacy colours</string>
+    <string name="settings_legacy_colors_sub">Use authentic Material You background and surface tones instead of deep obsidian surfaces</string>
+    <string name="settings_legacy_track_menu">Use classic song menu</string>
+    <string name="settings_legacy_track_menu_sub">Use the classic card-based song options menu instead of the redesigned sheet</string>
+    <string name="settings_menu_blur">Use blur in menus</string>
+    <string name="settings_menu_blur_sub">Blur the background behind song options and context menus</string>
     <string name="settings_dynamic_color">Dynamic Color</string>
     <string name="settings_dynamic_color_sub">Use your wallpaper\'s colors</string>
     <string name="settings_dynamic_now_playing">Dynamic Now Playing</string>
@@ -135,7 +141,8 @@
     <string name="settings_music_video">Music Video</string>
     <string name="settings_music_video_on">Watch synced music videos in Now Playing menu</string>
     <string name="settings_music_video_off">Disabled (enable to watch synced video in player menu)</string>
-    <string name="menu_watch_video">Watch Video</string>
+    <string name="menu_watch_video">Music Video</string>
+    <string name="menu_stop_video">Stop Music Video</string>
     <string name="menu_watch_video_sub">Exact ms sync with playing music</string>
     <string name="video_sync_tag">SYNCED</string>
     <string name="video_buffering">Syncing video stream…</string>
@@ -157,6 +164,10 @@
     <string name="settings_ui_haptics_sub">Vibrate on taps, buttons, toggles and gestures</string>
     <string name="settings_lyrics_animation">Lyrics Animation</string>
     <string name="settings_lyrics_provider">Lyrics provider</string>
+    <string name="settings_lyrics_settings">Lyrics</string>
+    <string name="settings_lyrics_settings_sub">Provider, style, sync offset, text size and display</string>
+    <string name="settings_now_playing_title">Now Playing</string>
+    <string name="settings_now_playing_player_sub">Background, Monet colors, seekbar and canvas</string>
     <string name="settings_lyrics_provider_desc">Tried first for every song. If it returns nothing, the app automatically falls through to the other providers.</string>
     <string name="settings_equalizer">Equalizer</string>
     <string name="settings_equalizer_sub">Shape your sound across 15 frequencies</string>
@@ -173,6 +184,9 @@
     <string name="settings_lyrics_rotating_background">Lyrics Background Motion</string>
     <string name="settings_lyrics_rotating_background_on">Animate fluid rotating artwork in lyrics view</string>
     <string name="settings_lyrics_rotating_background_off">Static blurred cover background in lyrics view</string>
+    <string name="settings_fluid_beat_sync">Beat-Synced Fluid Motion</string>
+    <string name="settings_fluid_beat_sync_on">Fluid artwork pulses and swirls in sync with musical beats</string>
+    <string name="settings_fluid_beat_sync_off">Fluid artwork moves at a steady constant speed</string>
     <string name="settings_studio_clarity">Studio Master Clarity</string>
     <string name="settings_studio_clarity_on">Crystal-clear open sound • airy detail • deep clean separation</string>
     <string name="settings_studio_clarity_off">Original unshaped output</string>
@@ -188,6 +202,7 @@
     <string name="settings_section_audio">Audio &amp; Streaming</string>
     <string name="settings_streaming_quality">Streaming Quality</string>
     <string name="settings_download_quality">Download Quality</string>
+    <string name="settings_download_quality_select">Select at Download Time</string>
     <string name="settings_bit_perfect">Bit-Perfect Mode (Direct Passthrough)</string>
     <string name="settings_bit_perfect_sub">Bypass all DSP, EQ &amp; audio processing for bit-exact reproduction</string>
     <string name="settings_crossfade">Crossfade</string>
@@ -197,6 +212,8 @@
     <string name="settings_stop_on_recents">Stop Playback When Swiped Away</string>
     <string name="settings_stop_on_recents_on">Removing LastWave from Recents stops playback</string>
     <string name="settings_stop_on_recents_off">Playback continues in the background after leaving Recents</string>
+    <string name="settings_pause_on_zero_volume">Pause Playback at Volume 0</string>
+    <string name="settings_pause_on_zero_volume_desc">Automatically pause playback when media volume reaches 0</string>
     <string name="settings_download_lyrics">Download Synced Lyrics</string>
     <string name="settings_download_lyrics_on">Save .lrc companion files &amp; embed lyrics in downloads</string>
     <string name="settings_download_lyrics_off">Do not fetch or save lyrics when downloading</string>
@@ -298,6 +315,8 @@
     <string name="home_section_taste_strip_sub">Genre and mood quick radio</string>
     <string name="home_section_discover_title">Discover new music</string>
     <string name="home_section_discover_sub">Rotates fresh songs on refresh</string>
+    <string name="home_section_preview_queues_title">Preview queues</string>
+    <string name="home_section_preview_queues_sub">Previous played queues</string>
     <string name="home_section_quick_picks_title">Quick picks</string>
     <string name="home_section_quick_picks_sub">Quick picks matched to your taste</string>
     <string name="home_section_because_title">Because you listen to</string>
@@ -644,8 +663,21 @@
     <string name="menu_open_lastfm">Open in Last.fm</string>
     <string name="menu_copy_link">Copy link</string>
     <string name="link_copied">Link copied to clipboard</string>
+    <string name="menu_copy_song">Copy song</string>
+    <string name="menu_go_to_artist">Artist</string>
+    <string name="menu_go_to_album">Album</string>
+    <string name="account_menu_title">Quick Controls</string>
+    <string name="artist_sort_most_played">Most played</string>
+    <string name="artist_sort_recent">Recent</string>
+    <string name="artist_sort_known">Songs that I know</string>
+    <string name="pl_filter_all">All</string>
+    <string name="pl_filter_generated">Generated</string>
+    <string name="pl_filter_ytmusic">YT Music</string>
+    <string name="pl_filter_spotify">Spotify</string>
+    <string name="pl_filter_imported">Imported</string>
+    <string name="pl_filter_pinned">Pinned</string>
+    <string name="song_copied">Song name copied to clipboard</string>
     <string name="menu_refresh_artwork">Refresh Cover Art</string>
-    <string name="menu_copy_song">Copy Song</string>
     <string name="menu_details_specs">Details &amp; Audio Specs</string>
     <string name="menu_dont_recommend">Don\'t recommend again</string>
     <string name="menu_remove_from_playlist">Remove from Playlist</string>
@@ -674,6 +706,9 @@
     <string name="menu_quick_play_next">Play next</string>
     <string name="menu_quick_add_playlist">Add to playlist</string>
     <string name="menu_quick_jam">Jam</string>
+    <string name="menu_start_mix_short">Start a mix</string>
+    <string name="menu_audio_details">Audio details</string>
+    <string name="menu_cast_short">Cast</string>
     <string name="settings_jam_title">LastWave Jam</string>
     <string name="settings_jam_sub">Listen together in real-time \u2022 Host or join with code</string>
 
@@ -788,7 +823,6 @@
     <string name="feed_discover">Discover New Music</string>
     <string name="feed_discover_sub">Handpicked tracks matched to your taste</string>
     <string name="feed_discover_empty">No recommendations available</string>
-    <string name="feed_section_not_in_refresh">Not in the latest refresh</string>
     <string name="feed_fresh">Fresh finds</string>
     <string name="feed_fresh_sub">New tracks beyond your usual rotation</string>
     <string name="feed_jump">Jump back in</string>
@@ -994,9 +1028,9 @@
     <string name="set_lfm_remove">Remove</string>
     <string name="set_lfm_key_label">API key</string>
     <string name="set_lfm_key_saved">Your key is saved</string>
-    <string name="set_lfm_key_hint">Required — get one free, then paste it here</string>
-    <string name="set_lfm_get">Get a free key at last.fm/api →</string>
-    <string name="set_lfm_how">How to get a free key →</string>
+    <string name="set_lfm_key_hint">Required — add your own API key and secret</string>
+    <string name="set_lfm_get">Get API credentials at last.fm/api →</string>
+    <string name="set_lfm_how">How to get API credentials →</string>
     <string name="set_lfm_disc_title">Disconnect Last.fm?</string>
     <string name="set_lfm_disc_text">Global scrobbles pause. Your Stats switch to local listening history — nothing is deleted.</string>
     <string name="set_lfm_disc_btn">Disconnect</string>
@@ -1104,6 +1138,23 @@
     <string name="set_cat_yt_sub">Account connection, 24/7 Library sync, Channels, History</string>
     <string name="set_cat_spotify">Spotify</string>
     <string name="set_cat_spotify_sub">Account connection, Canvas, Playlist imports &amp; Liked Songs sync</string>
+    <string name="set_cat_scrobblers">Scrobblers</string>
+    <string name="set_cat_scrobblers_sub">ListenBrainz, Libre.fm &amp; Last.fm</string>
+    <string name="set_scrobbler_lb_desc">Scrobble with your user token. A server address is optional for compatible services such as Maloja or Koito.</string>
+    <string name="set_scrobbler_lf_desc">Sign in to Libre.fm or your GNU FM server. Your password is used for sign-in and is never saved.</string>
+    <string name="set_scrobbler_token">User token</string>
+    <string name="set_scrobbler_username">Username</string>
+    <string name="set_scrobbler_password">Password</string>
+    <string name="set_scrobbler_server">Server (optional)</string>
+    <string name="set_scrobbler_get_token">Get your ListenBrainz token</string>
+    <string name="set_scrobbler_connect">Connect %1$s</string>
+    <string name="set_scrobbler_connecting">Updating %1$s connection…</string>
+    <string name="set_scrobbler_connected">Connected as %1$s</string>
+    <string name="set_scrobbler_not_connected">Not connected</string>
+    <string name="set_scrobbler_disconnect_title">Disconnect %1$s?</string>
+    <string name="set_scrobbler_disconnect_text">New listens will stop syncing to this account. Your listening history stays on the service.</string>
+    <string name="set_scrobbler_error">Could not update this connection. Please try again.</string>
+    <string name="set_scrobbler_browser_error">No browser available to open the token page</string>
     <string name="set_cat_lfm">Last.fm</string>
     <string name="set_cat_lfm_sub">Account connection, Scrobbling sync &amp; API credentials</string>
     <string name="set_cat_lib">Library &amp; Content</string>
@@ -1239,6 +1290,31 @@
     <string name="ly_no_vocals">This track has no vocal lyrics.</string>
     <string name="ly_no_synced">No synced lyrics found for this track.</string>
     <string name="ly_retry">Try again</string>
+    <string name="ly_signature_credit">Lyrics by %1$s</string>
+    <string name="ly_signature_not_found">Couldn\'t find your lyrics, %1$s</string>
+    <string name="ly_signature_not_found_hint">The words are shy on this one. The music isn\'t.</string>
+    <string-array name="ly_signature_loading">
+        <item>Finding your lyrics…</item>
+        <item>Hunting down every word…</item>
+        <item>Getting the verses ready…</item>
+        <item>Brewing your lyrics…</item>
+        <item>Tuning in to the words…</item>
+        <item>Lining up the first line…</item>
+        <item>Asking the providers nicely…</item>
+        <item>Warming up the stage…</item>
+    </string-array>
+    <string-array name="ly_signature_address">
+        <item>Sir</item>
+        <item>Comrade</item>
+        <item>Master</item>
+        <item>My Lord</item>
+        <item>Captain</item>
+        <item>Chief</item>
+        <item>Maestro</item>
+        <item>Your Highness</item>
+        <item>Legend</item>
+        <item>Boss</item>
+    </string-array>
     <string name="ly_size_cd">Adjust lyrics text size</string>
 
     <!-- Artist detail -->
@@ -1277,6 +1353,12 @@
     <string name="ge_title">Your Genres</string>
     <string name="ge_sub">Your Genres</string>
     <string name="ge_empty">No genre data yet</string>
+    <string name="ge_glance">Your taste, at a glance</string>
+    <string name="ge_leading_genre">Leading genre</string>
+    <string name="ge_relative_strength">Strength relative to your top genre</string>
+    <string name="ge_beyond_top">Beyond your top genre</string>
+    <string name="ge_strength_percent">%1$d%%</string>
+    <string name="ge_updating">Updating genres</string>
     <string name="ge_tracks">Your Tracks</string>
     <string name="ge_discover">Discover More</string>
     <string name="ge_no_tracks">No tracks found</string>
@@ -1434,6 +1516,19 @@
     <string name="autoeq_msg_loaded">AutoEQ profile applied</string>
     <string name="autoeq_msg_download_failed">Couldn\'t download this profile</string>
     <string name="autoeq_msg_device_saved">Profile saved for this device</string>
+    <string name="autoeq_import">Import</string>
+    <string name="autoeq_export">Export</string>
+    <string name="autoeq_import_title">Import Parametric EQ</string>
+    <string name="autoeq_import_hint">Paste Equalizer APO / AutoEQ / SquigLink text</string>
+    <string name="autoeq_import_clipboard">Paste from clipboard</string>
+    <string name="autoeq_import_file">Open file</string>
+    <string name="autoeq_import_apply">Apply</string>
+    <string name="autoeq_import_error">Invalid EQ format. Expected Equalizer APO or AutoEQ ParametricEQ.txt format.</string>
+    <string name="autoeq_export_copied">Parametric EQ copied to clipboard</string>
+    <string name="autoeq_export_share">Share Parametric EQ</string>
+    <string name="autoeq_freq_label">Freq (Hz)</string>
+    <string name="autoeq_gain_label">Gain (dB)</string>
+    <string name="autoeq_q_label">Q</string>
     <string name="signal_label_autoeq">AutoEQ</string>
     <string name="signal_detail_autoeq">Correction applied by LastWave (changes the samples, Android mixer still bypassed)</string>
     <string name="signal_verdict_direct_eq">Android mixer bypassed. LastWave applies your AutoEQ correction, then the samples go straight to the HAL.</string>

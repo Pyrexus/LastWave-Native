@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -29,18 +29,19 @@ fun ShelfWideCard(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     onPlayClick: (() -> Unit)? = null,
-    fallbackIcon: ImageVector = Icons.Filled.PlayCircle,
+    fallbackIcon: ImageVector = Icons.Rounded.PlayCircle,
     cardWidth: Dp = rememberWideCardWidth(),
 ) {
     val coverHeight = rememberCoverHeight()
+    val art = rememberArtworkCardWidth(artworkUrl, coverHeight, cardWidth)
     Column(
         modifier = modifier
-            .width(cardWidth)
+            .width(art.width)
             .cardPressable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
             modifier = Modifier
-                .width(cardWidth)
+                .width(art.width)
                 .height(coverHeight),
         ) {
             CardArtwork(
@@ -50,6 +51,7 @@ fun ShelfWideCard(
                 fallbackIcon = fallbackIcon,
                 modifier = Modifier.fillMaxSize(),
                 cornerRadius = CardTokens.coverCornerRadius,
+                onAspect = art.onAspect,
             )
         }
         Spacer(Modifier.height(CardTokens.coverToTextGap))

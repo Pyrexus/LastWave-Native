@@ -116,7 +116,6 @@ fun providerForSource(source: String?): com.lastwave.app.data.local.LyricsProvid
         s.startsWith("qq karaoke") || s.startsWith("portato") -> com.lastwave.app.data.local.LyricsProvider.BETTER_LYRICS_PORTATO
         s.startsWith("kugou") -> com.lastwave.app.data.local.LyricsProvider.KUGOU
         s.startsWith("syllable-sync") || s.startsWith("bini") -> com.lastwave.app.data.local.LyricsProvider.BINI_LYRICS
-        s.startsWith("video-match") || s.startsWith("simp") -> com.lastwave.app.data.local.LyricsProvider.SIMP_MUSIC
         s.startsWith("catalog") || s.startsWith("musixmatch") -> com.lastwave.app.data.local.LyricsProvider.MUSIXMATCH
         s.startsWith("lrclib") -> com.lastwave.app.data.local.LyricsProvider.LRCLIB
         s.startsWith("lyricsplus") -> com.lastwave.app.data.local.LyricsProvider.LYRICS_PLUS
@@ -140,7 +139,6 @@ class LyricsRepository @Inject constructor(
     private val lastWaveLyricsApi: LastWaveLyricsApi,
     private val biniApi: BiniLyricsApi,
     private val lrcRedLyricsApi: LrcRedLyricsApi,
-    private val simpMusicApi: SimpMusicLyricsApi,
     private val musixmatchApi: MusixmatchLyricsApi,
     private val lyricsPlusApi: LyricsPlusLyricsApi,
     private val unisonApi: UnisonLyricsApi,
@@ -150,6 +148,7 @@ class LyricsRepository @Inject constructor(
     private val spotifyLyricsApi: SpotifyLyricsApi,
     private val settingsPreferences: com.lastwave.app.data.local.SettingsPreferences,
     private val downloadedTrackDao: dagger.Lazy<com.lastwave.app.data.local.db.DownloadedTrackDao>,
+    private val networkMonitor: com.lastwave.app.data.network.NetworkMonitor,
 ) {
     private val cache = ConcurrentHashMap<String, LyricsResult>()
     private val probeCache = ConcurrentHashMap<String, ConcurrentHashMap<com.lastwave.app.data.local.LyricsProvider, LyricsSyncType>>()
@@ -304,6 +303,7 @@ class LyricsRepository @Inject constructor(
                 return@withContext result
             }
         }
+        var localLyrics: LyricsResult.Success? = null
         if (!skipLocal && !localAudioUrl.isNullOrBlank()) {
             val embedded = withContext(Dispatchers.IO) {
                 LocalContainerLyricsReader.extract(appContext, localAudioUrl)
@@ -329,6 +329,10 @@ class LyricsRepository @Inject constructor(
                 if (embeddedResult.isSynced || !wordByWord) {
                     return@withContext embeddedResult
                 }
+                // Plain embedded text is the floor while online looks for timing;
+                // it was dropped before, so offline it never showed.
+                localLyrics = embeddedResult
+                onPartialResult(embeddedResult)
             }
         }
 
@@ -354,7 +358,6 @@ class LyricsRepository @Inject constructor(
             }?.let { return@withContext it }
         }
 
-        var localLyrics: LyricsResult.Success? = null
         if (!skipLocal) {
             run {
                 // 0. LOCAL OFFLINE: Check if this track is downloaded with embedded or saved lyrics.
@@ -419,6 +422,10 @@ class LyricsRepository @Inject constructor(
                 }
             }
         }
+
+        // Offline every provider below only times out, holding the panel on a
+        // spinner. Not cached, so the next play retries online.
+        if (!networkMonitor.isCurrentlyConnected()) return@withContext localLyrics ?: cache[cacheKey] ?: LyricsResult.Empty
 
         // Resolve the recording once so every name-based provider can
         // match the same cut. Bounded: a slow lookup must not hold the
@@ -544,9 +551,6 @@ class LyricsRepository @Inject constructor(
                     }
                     if (!excludedProviders.contains(com.lastwave.app.data.local.LyricsProvider.KUGOU)) {
                         requests.add(async<LyricsResult.Success?> { fetchWordFromKugou(title, artist, durationSeconds) })
-                    }
-                    if (!excludedProviders.contains(com.lastwave.app.data.local.LyricsProvider.SIMP_MUSIC)) {
-                        requests.add(async<LyricsResult.Success?> { fetchWordFromSimpMusic(effectiveVideoId, durationSeconds) })
                     }
                     if (!excludedProviders.contains(com.lastwave.app.data.local.LyricsProvider.BETTER_LYRICS_PORTATO)) {
                         requests.add(async<LyricsResult.Success?> { fetchWordFromPortato(title, artist, album, durationSeconds) })
@@ -777,8 +781,6 @@ class LyricsRepository @Inject constructor(
             fetchWordFromBetterLyrics(title, artist, album, durationSeconds)
         com.lastwave.app.data.local.LyricsProvider.KUGOU ->
             fetchWordFromKugou(title, artist, durationSeconds)
-        com.lastwave.app.data.local.LyricsProvider.SIMP_MUSIC ->
-            fetchWordFromSimpMusic(videoId, durationSeconds)
         com.lastwave.app.data.local.LyricsProvider.MUSIXMATCH ->
             fetchWordFromMusixmatch(title, artist, durationSeconds)
         com.lastwave.app.data.local.LyricsProvider.BINI_LYRICS ->
@@ -921,31 +923,6 @@ class LyricsRepository @Inject constructor(
                 isInstrumental = false,
                 source = if (hasWordTiming) "Syllable-Sync (Word-Sync)" else "Syllable-Sync (Line-Sync)",
             )
-        } catch (cancellation: kotlinx.coroutines.CancellationException) {
-            throw cancellation
-        } catch (_: Exception) {
-        }
-        return null
-    }
-
-    private suspend fun fetchWordFromSimpMusic(
-        videoId: String?,
-        durationSeconds: Int?,
-    ): LyricsResult.Success? {
-        try {
-            val lines = simpMusicApi.fetchLyrics(videoId, durationSeconds)
-            if (!lines.isNullOrEmpty()) {
-                if (!plausibleDuration(lines, durationSeconds)) return null
-                val hasWordTiming = lines.any { it.hasSyllables }
-                return LyricsResult.Success(
-                    lines = lines,
-                    isSynced = true,
-                    isWordSynced = hasWordTiming,
-                    plainLyrics = lines.joinToString("\n") { it.text },
-                    isInstrumental = false,
-                    source = if (hasWordTiming) "Video-Match (Word-Sync)" else "Video-Match (Line-Sync)",
-                )
-            }
         } catch (cancellation: kotlinx.coroutines.CancellationException) {
             throw cancellation
         } catch (_: Exception) {
