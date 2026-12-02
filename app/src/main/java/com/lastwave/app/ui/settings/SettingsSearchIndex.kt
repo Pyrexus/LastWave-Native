@@ -362,6 +362,23 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "audio.qualcomm_direct",
+                    title = "Direct Qualcomm (experimental)",
+                    subtitle = "Open direct_pcm_out via private Android AudioTrack C++ API (flag DIRECT, Android 10+)",
+                    keywords = listOf(
+                        "qualcomm", "direct", "direct_pcm_out", "experimental", "expérimental",
+                        "audiotrack", "uapp", "hires", "24-bit", "bypass",
+                    ),
+                    icon = Icons.Rounded.SpeakerPhone,
+                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    parentTab = SettingsTab.AUDIO,
+                    section = "Output & Loudness",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "audio.force_software_volume",
                     title = "Software volume (USB DAC)",
                     subtitle = "Scale volume in the app instead of the DAC's hardware volume",
@@ -841,9 +858,9 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "appearance.lyrics_provider",
                     title = "Lyrics Provider",
-                    subtitle = "Choose preferred synced lyrics provider (LRCLIB, Musixmatch, etc.)",
+                    subtitle = "Choose preferred synced lyrics provider (LRCLIB, Apple Music, etc.)",
                     keywords = listOf(
-                        "lyrics provider", "lrclib", "musixmatch", "synced lyrics source",
+                        "lyrics provider", "lrclib", "apple music", "synced lyrics source",
                         "lyrics engine", "lyrics fetcher"
                     ),
                     icon = Icons.Rounded.Lyrics,
@@ -1313,8 +1330,8 @@ object SettingsSearchIndex {
                     icon = Icons.Rounded.Public,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
-                    parentTab = SettingsTab.SCROBBLERS,
-                    section = "Scrobblers",
+                    parentTab = SettingsTab.ROOT,
+                    section = "Services & Add-ons",
                     type = EntryType.TOGGLE,
                 )
             )
