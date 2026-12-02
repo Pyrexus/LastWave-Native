@@ -556,7 +556,7 @@ internal fun MiniPlayer(
                             ),
                             modifier = Modifier
                                 .padding(start = 8.dp)
-                                .size(44.dp)
+                                .size(48.dp)
                                 .collapseScale(0.85f, compactProgress),
                         ) {
                             Icon(
@@ -590,7 +590,7 @@ internal fun MiniPlayer(
                 shadowElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .collapseHeight(72.dp, 56.dp, compactProgress)
+                    .collapseHeight(80.dp, 56.dp, compactProgress)
                     .clickable(interactionSource = barInteraction, indication = null, onClick = onExpand),
             ) {
                 Row(
@@ -599,10 +599,10 @@ internal fun MiniPlayer(
                         .padding(start = 10.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // Concentric Left Geometry: 54.dp artwork nesting inside the 72.dp capsule curve
+                    // Concentric Left Geometry: 60.dp artwork nesting inside the 80.dp capsule curve
                     Box(
                         modifier = Modifier
-                            .collapseSquare(54.dp, 40.dp, compactProgress)
+                            .collapseSquare(60.dp, 40.dp, compactProgress)
                             .clip(RoundedCornerShape(percent = m3ArtworkCornerPercent))
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                         contentAlignment = Alignment.Center,
@@ -649,7 +649,7 @@ internal fun MiniPlayer(
                         shape = RoundedCornerShape(percent = m3PlayPauseCornerPercent),
                         color = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(42.dp).collapseScale(0.9f, compactProgress),
+                        modifier = Modifier.size(46.dp).collapseScale(0.9f, compactProgress),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             if (state.isBuffering) {
@@ -659,7 +659,7 @@ internal fun MiniPlayer(
                                     strokeWidth = 2.dp,
                                 )
                             } else {
-                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(22.dp))
+                                AnimatedPlayPauseIcon(state.isPlaying, Modifier.size(24.dp))
                             }
                         }
                     }
@@ -677,7 +677,7 @@ internal fun MiniPlayer(
                         ),
                         modifier = Modifier
                             .padding(start = 6.dp)
-                            .size(42.dp)
+                            .size(46.dp)
                             .collapseScale(0.9f, compactProgress),
                     ) {
                         Icon(

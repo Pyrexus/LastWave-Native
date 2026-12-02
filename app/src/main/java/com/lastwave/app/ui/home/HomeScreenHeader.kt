@@ -59,7 +59,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import com.lastwave.app.playback.toPlayableTrack
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -141,45 +140,6 @@ import kotlinx.coroutines.flow.map
 // they must not allocate.
 
 @Composable
-internal fun StatsSourceSelector(
-    options: List<HomeStatsOption>,
-    selected: HomeStatsSource,
-    onSelect: (HomeStatsSource) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (options.size < 2) return
-    var expanded by remember { mutableStateOf(false) }
-    Box(modifier) {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(selected.label, style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(4.dp))
-            Icon(Icons.Rounded.ExpandMore, contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(option.source.label)
-                            if (option.username.isNotBlank()) Text(option.username,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    },
-                    trailingIcon = {
-                        if (option.source == selected) Icon(Icons.Rounded.Check, contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary)
-                    },
-                    onClick = { expanded = false; onSelect(option.source) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
 internal fun HeaderRow(
     displayUsername: String,
     isViewingFriend: Boolean,
@@ -195,6 +155,7 @@ internal fun HeaderRow(
         Surface(
             onClick = onClick,
             enabled = friendsEnabled,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
             shape = BadgePillShape,
             color = if (isViewingFriend) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
@@ -207,6 +168,8 @@ internal fun HeaderRow(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = if (isViewingFriend) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (isViewingFriend) {
                     Spacer(Modifier.width(6.dp))

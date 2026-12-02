@@ -116,6 +116,7 @@ class SettingsViewModel @Inject constructor(
     private val fileExportHelper: FileExportHelper,
     private val scrobblerPreferences: ScrobblerPreferences,
     private val extraScrobblerPreferences: ExtraScrobblerPreferences,
+    private val listenBrainzHistoryImport: com.lastwave.app.data.scrobbler.ListenBrainzHistoryImport,
     private val listenBrainzClient: ListenBrainzClient,
     private val libreFmClient: LibreFmClient,
     private val discordPresencePreferences: com.lastwave.app.presence.DiscordPresencePreferences,
@@ -228,6 +229,12 @@ class SettingsViewModel @Inject constructor(
             if (!usable) {
                 _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_spotify_connect_first)) }
             }
+        }
+    }
+
+    fun setStatsProvider(provider: String?) {
+        launchSettingsAction("update statistics provider") {
+            settingsPreferences.setStatsProvider(provider)
         }
     }
 
@@ -462,6 +469,13 @@ class SettingsViewModel @Inject constructor(
 
     fun disconnectScrobbler(service: ExtraService) = runScrobblerAction(service) {
         extraScrobblerPreferences.clear(service)
+        val expected = when (service) {
+            ExtraService.LISTENBRAINZ -> "LISTENBRAINZ"
+            ExtraService.LIBREFM -> "LIBREFM"
+        }
+        if (misc.value.statsProvider == expected) {
+            settingsPreferences.setStatsProvider(null)
+        }
         null
     }
 
@@ -581,6 +595,9 @@ class SettingsViewModel @Inject constructor(
     fun disconnectLastFm() {
         launchSettingsAction("disconnect Last.fm") {
             authRepository.signOut()
+            if (misc.value.statsProvider == "LAST_FM") {
+                settingsPreferences.setStatsProvider(null)
+            }
             _lastFmAuthUrl.value = null
             _uiState.update { it.copy(toastMessage = appContext.getString(com.lastwave.app.R.string.toast_lfm_off)) }
         }
@@ -1037,6 +1054,7 @@ class SettingsViewModel @Inject constructor(
             discoverRepository.clearRecommendationExclusions()
             podcastProgressStore.clear()
             playlistRepository.clearAll()
+            listenBrainzHistoryImport.clear()
             runCatching { ytAuthManager.signOut() }
             // Screen-exit authentication can still be saving; reset must win that race.
             scrobblerActionJobs.values.toList().forEach { it.join() }
