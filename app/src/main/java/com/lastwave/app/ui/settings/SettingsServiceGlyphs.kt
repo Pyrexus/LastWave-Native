@@ -63,4 +63,15 @@ internal object SettingsServiceGlyphs {
             }
         }.build()
     }
+    val ListenBrainz: ImageVector by lazy {
+        ImageVector.Builder("ListenBrainz", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black.copy(alpha = 0.65f))) {
+                moveTo(11.5f, 2f); lineTo(2.5f, 7.2f); lineTo(2.5f, 16.8f); lineTo(11.5f, 22f); close()
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12.5f, 2f); lineTo(21.5f, 7.2f); lineTo(21.5f, 16.8f); lineTo(12.5f, 22f); close()
+            }
+        }.build()
+    }
+
 }

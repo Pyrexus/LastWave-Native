@@ -84,11 +84,10 @@ internal fun ScrobblerIntegrationCard(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Rounded.Album,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
+                IconBadge(
+                    icon = if (service == ExtraService.LISTENBRAINZ) SettingsServiceGlyphs.ListenBrainz else Icons.Rounded.Album,
+                    container = MaterialTheme.colorScheme.primaryContainer,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
                 Column(Modifier.weight(1f)) {
                     Text(service.displayName, style = MaterialTheme.typography.titleMedium)

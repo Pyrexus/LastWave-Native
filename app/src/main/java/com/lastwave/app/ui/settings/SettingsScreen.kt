@@ -57,6 +57,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -145,7 +146,6 @@ import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.SpeakerPhone
-import androidx.compose.material.icons.rounded.FormatBold
 import androidx.compose.material.icons.rounded.TextFields
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Language
@@ -171,9 +171,11 @@ import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -325,6 +327,13 @@ enum class SettingsTab(
         subtitle = "Themes, Colors, Artwork, Lyrics",
         icon = Icons.Rounded.Palette,
     ),
+    ACCENT(
+        titleRes = R.string.settings_section_accent,
+        subtitleRes = R.string.settings_section_accent,
+        title = "Accent color",
+        subtitle = "Presets and custom color controls",
+        icon = Icons.Rounded.ColorLens,
+    ),
     WEAR_OS(
         titleRes = R.string.set_cat_wear,
         subtitleRes = R.string.set_cat_wear_sub,
@@ -337,7 +346,7 @@ enum class SettingsTab(
         subtitleRes = R.string.settings_connectors_sub,
         title = "Connectors",
         subtitle = "YouTube Music, Spotify & Scrobblers",
-        icon = Icons.Rounded.CloudSync,
+        icon = Icons.Rounded.Hub,
     ),
     YOUTUBE(
         titleRes = R.string.set_cat_yt,
@@ -446,6 +455,7 @@ fun SettingsScreen(
     val jamUiState by jamViewModel.uiState.collectAsStateWithLifecycle()
     val avatarUrl by viewModel.avatarUrl.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
+    val savedAccentPresets by viewModel.savedAccentPresets.collectAsStateWithLifecycle()
     val misc by viewModel.misc.collectAsStateWithLifecycle()
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val matchProgress by viewModel.matchProgress.collectAsStateWithLifecycle()
@@ -474,6 +484,7 @@ fun SettingsScreen(
     val loudness by viewModel.loudness.collectAsStateWithLifecycle()
     val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
     val discordPresenceEnabled by viewModel.discordPresenceEnabled.collectAsStateWithLifecycle()
+    val discordShowWhenPaused by viewModel.discordShowWhenPaused.collectAsStateWithLifecycle()
     val isLastFmConnected by viewModel.isLastFmConnected.collectAsStateWithLifecycle()
     val listenBrainzAccount by viewModel.listenBrainzAccount.collectAsStateWithLifecycle()
     val libreFmAccount by viewModel.libreFmAccount.collectAsStateWithLifecycle()
@@ -510,6 +521,7 @@ fun SettingsScreen(
     var showDownloadQualityDialog by remember { mutableStateOf(false) }
     var showHiResStartDialog by remember { mutableStateOf(false) }
     var showSeekbarStyleDialog by remember { mutableStateOf(false) }
+    var showNowPlayingDesignDialog by remember { mutableStateOf(false) }
     var showNowPlayingBackgroundDialog by remember { mutableStateOf(false) }
     var showNowPlayingMonetDialog by remember { mutableStateOf(false) }
     var showLyricsStyleDialog by remember { mutableStateOf(false) }
@@ -593,6 +605,8 @@ fun SettingsScreen(
             } else if (activeTab in connectorSettingsTabs) {
                 activeTab = SettingsTab.CONNECTORS
             } else if (activeTab == SettingsTab.LYRICS || activeTab == SettingsTab.NOW_PLAYING) {
+                activeTab = SettingsTab.APPEARANCE
+            } else if (activeTab == SettingsTab.ACCENT) {
                 activeTab = SettingsTab.APPEARANCE
             } else if (activeTab != null) {
                 activeTab = null
@@ -692,21 +706,21 @@ fun SettingsScreen(
                 val isForward = (initialTab == null && targetTab != null) ||
                     (initialTab == SettingsTab.CONNECTORS && targetTab in connectorSettingsTabs) ||
                     (initialTab == SettingsTab.SCROBBLERS && targetTab == SettingsTab.SCROBBLERS && initialScrobbler == null && targetScrobbler != null) ||
-                    (initialTab == SettingsTab.APPEARANCE && (targetTab == SettingsTab.LYRICS || targetTab == SettingsTab.NOW_PLAYING))
+                    (initialTab == SettingsTab.APPEARANCE && (targetTab == SettingsTab.LYRICS || targetTab == SettingsTab.NOW_PLAYING || targetTab == SettingsTab.ACCENT))
                 val isBack = (initialTab != null && targetTab == null) ||
                     (initialTab in connectorSettingsTabs && targetTab == SettingsTab.CONNECTORS) ||
                     (initialTab == SettingsTab.SCROBBLERS && targetTab == SettingsTab.SCROBBLERS && initialScrobbler != null && targetScrobbler == null) ||
-                    ((initialTab == SettingsTab.LYRICS || initialTab == SettingsTab.NOW_PLAYING) && targetTab == SettingsTab.APPEARANCE)
+                    ((initialTab == SettingsTab.LYRICS || initialTab == SettingsTab.NOW_PLAYING || initialTab == SettingsTab.ACCENT) && targetTab == SettingsTab.APPEARANCE)
                 if (isForward) {
-                    (slideInHorizontally { width -> width / 4 } + fadeIn()).togetherWith(
-                        slideOutHorizontally { width -> -width / 4 } + fadeOut(),
+                    (slideInHorizontally(tween(180)) { width -> width / 5 } + fadeIn(tween(180))).togetherWith(
+                        slideOutHorizontally(tween(180)) { width -> -width / 5 } + fadeOut(tween(150)),
                     )
                 } else if (isBack) {
-                    (slideInHorizontally { width -> -width / 4 } + fadeIn()).togetherWith(
-                        slideOutHorizontally { width -> width / 4 } + fadeOut(),
+                    (slideInHorizontally(tween(180)) { width -> -width / 5 } + fadeIn(tween(180))).togetherWith(
+                        slideOutHorizontally(tween(180)) { width -> width / 5 } + fadeOut(tween(150)),
                     )
                 } else {
-                    fadeIn().togetherWith(fadeOut())
+                    fadeIn(tween(150)).togetherWith(fadeOut(tween(120)))
                 }
             },
             label = "SettingsTabTransition",
@@ -910,20 +924,35 @@ fun SettingsScreen(
                         item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.set_discord_title))
-                                SettingsGroup(rowCount = 1) { _, position ->
-                                    SettingsToggleCard(
-                                        icon = SettingsServiceGlyphs.Discord,
-                                        iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        title = stringResource(R.string.set_discord_title),
-                                        subtitle = stringResource(
-                                            if (discordPresenceEnabled) R.string.set_discord_on else R.string.set_discord_off,
-                                        ),
-                                        checked = discordPresenceEnabled,
-                                        onCheckedChange = viewModel::setDiscordPresenceEnabled,
-                                        position = position,
-                                        isHighlighted = highlightedSettingId == "discord.presence",
-                                    )
+                                SettingsGroup(rowCount = if (discordPresenceEnabled) 2 else 1) { index, position ->
+                                    when (index) {
+                                        0 -> SettingsToggleCard(
+                                            icon = SettingsServiceGlyphs.Discord,
+                                            iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            title = stringResource(R.string.set_discord_title),
+                                            subtitle = stringResource(
+                                                if (discordPresenceEnabled) R.string.set_discord_on else R.string.set_discord_off,
+                                            ),
+                                            checked = discordPresenceEnabled,
+                                            onCheckedChange = viewModel::setDiscordPresenceEnabled,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "discord.presence",
+                                        )
+                                        else -> SettingsToggleCard(
+                                            icon = Icons.Rounded.Pause,
+                                            iconContainer = MaterialTheme.colorScheme.secondaryContainer,
+                                            iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            title = stringResource(R.string.set_discord_paused_title),
+                                            subtitle = stringResource(
+                                                if (discordShowWhenPaused) R.string.set_discord_paused_on else R.string.set_discord_paused_off,
+                                            ),
+                                            checked = discordShowWhenPaused,
+                                            onCheckedChange = viewModel::setDiscordShowWhenPaused,
+                                            position = position,
+                                            isHighlighted = highlightedSettingId == "discord.paused",
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1322,7 +1351,7 @@ fun SettingsScreen(
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(stringResource(R.string.settings_section_appearance))
-                    SettingsGroup(rowCount = 11) { index, position ->
+                    SettingsGroup(rowCount = 10) { index, position ->
                         when (index) {
                             0 -> ThemeModeSelectorCard(
                                 currentThemeMode = theme?.themeMode ?: ThemeMode.SYSTEM,
@@ -1420,16 +1449,6 @@ fun SettingsScreen(
                                 isHighlighted = (highlightedSettingId == "appearance.app_font"),
                             )
                             9 -> SettingsToggleCard(
-                                icon = Icons.Rounded.FormatBold,
-                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = stringResource(R.string.settings_bold_font),
-                                subtitle = stringResource(R.string.settings_bold_font_sub),
-                                checked = misc.useBoldFont,
-                                onCheckedChange = viewModel::setUseBoldFont,
-                                position = position,
-                            )
-                            10 -> SettingsToggleCard(
                                 icon = Icons.Rounded.Vibration,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1446,44 +1465,22 @@ fun SettingsScreen(
             }
 
                         item {
-                Column {
-                    SectionLabel(stringResource(R.string.settings_section_accent))
-                    Spacer(Modifier.height(10.dp))
-                    Card(
-                        shape = CardOuterShape,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (highlightedSettingId == "appearance.accent_preset") MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainer
-                        ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .settingHighlightGlow(
-                                isHighlighted = (highlightedSettingId == "appearance.accent_preset"),
-                                shape = CardOuterShape,
-                            ),
-                    ) {
-                        Column(Modifier.padding(20.dp)) {
-                            AccentPresetGrid(
-                                currentMode = theme?.mode ?: AccentMode.MANUAL,
-                                selectedHex = theme?.accentColorHex,
-                                onPickPreset = { hex ->
-                                    if (theme?.isLastWaveTheme == true) {
-                                        viewModel.setLastWaveTheme(false)
-                                    }
-                                    viewModel.setManualAccent(Color(android.graphics.Color.parseColor(hex)))
-                                },
-                                onPickMono = {
-                                    if (theme?.isLastWaveTheme == true) {
-                                        viewModel.setLastWaveTheme(false)
-                                    }
-                                    viewModel.setAccentMode(AccentMode.MONOCHROME)
-                                },
-                                onPickCustom = viewModel::openColorWheel,
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SectionLabel(stringResource(R.string.settings_section_accent))
+                                SettingsGroup(rowCount = 1) { _, position ->
+                                    SettingsActionCard(
+                                        icon = Icons.Rounded.ColorLens,
+                                        iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        title = "Accent color",
+                                        subtitle = "${theme?.accentColorHex ?: "#006B58"} · presets and custom colors",
+                                        onClick = { activeTab = SettingsTab.ACCENT },
+                                        position = position,
+                                        isHighlighted = highlightedSettingId == "appearance.accent_preset",
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-            }
 
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1544,6 +1541,20 @@ fun SettingsScreen(
                     }
                 }
             }
+                    }
+
+                    SettingsTab.ACCENT -> {
+                        item {
+                            AccentSettingsPage(
+                                currentMode = theme?.mode ?: AccentMode.DYNAMIC,
+                                currentHex = theme?.accentColorHex ?: "#006B58",
+                                savedPresets = savedAccentPresets,
+                                onApply = viewModel::setManualAccent,
+                                onPickMonochrome = { viewModel.setAccentMode(AccentMode.MONOCHROME) },
+                                onSavePreset = viewModel::saveAccentPreset,
+                                onDeletePreset = viewModel::deleteAccentPreset,
+                            )
+                        }
                     }
 
                     SettingsTab.LYRICS -> {
@@ -1674,18 +1685,13 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.lyrics_autohide"),
                             )
-                            2 -> SettingsToggleCard(
-                                icon = Icons.Rounded.Animation,
+                            2 -> SettingsActionCard(
+                                icon = Icons.Rounded.Palette,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = stringResource(R.string.settings_lyrics_rotating_background),
-                                subtitle = if (misc.lyricsRotatingBackgroundEnabled) {
-                                    stringResource(R.string.settings_lyrics_rotating_background_on)
-                                } else {
-                                    stringResource(R.string.settings_lyrics_rotating_background_off)
-                                },
-                                checked = misc.lyricsRotatingBackgroundEnabled,
-                                onCheckedChange = viewModel::setLyricsRotatingBackgroundEnabled,
+                                title = "Lyrics Background",
+                                subtitle = "Follows Now Playing • ${misc.nowPlayingBackgroundStyle.title}",
+                                onClick = { showNowPlayingBackgroundDialog = true },
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.lyrics_rotating_background"),
                             )
@@ -1783,9 +1789,18 @@ fun SettingsScreen(
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel("Controls & Layout")
-                    SettingsGroup(rowCount = 2) { index, position ->
+                    SettingsGroup(rowCount = 4) { index, position ->
                         when (index) {
                             0 -> SettingsActionCard(
+                                icon = Icons.Rounded.AutoAwesome,
+                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                title = "Now Playing Design (Experimental)",
+                                subtitle = "${misc.nowPlayingDesign.title} • ${misc.nowPlayingDesign.subtitle}",
+                                onClick = { showNowPlayingDesignDialog = true },
+                                position = position,
+                            )
+                            1 -> SettingsActionCard(
                                 icon = Icons.Rounded.Waves,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1799,7 +1814,7 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.wavy_seekbar"),
                             )
-                            else -> SettingsToggleCard(
+                            2 -> SettingsToggleCard(
                                 icon = Icons.Rounded.PlayCircle,
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1813,6 +1828,16 @@ fun SettingsScreen(
                                 onCheckedChange = viewModel::setButtonNowPlayingEnabled,
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.button_now_playing"),
+                            )
+                            else -> SettingsToggleCard(
+                                icon = Icons.Rounded.SmartDisplay,
+                                iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                title = "Full Screen Music Video",
+                                subtitle = "Crop music videos to fill the player, with a soft blur below the artwork",
+                                checked = misc.musicVideoFullBleed,
+                                onCheckedChange = viewModel::setMusicVideoFullBleed,
+                                position = position,
                             )
                         }
                     }
@@ -2213,7 +2238,11 @@ fun SettingsScreen(
                                         val username = account?.user ?: session.username
                                         val updating = if (page.service != null) scrobblerConnections[page.service]?.busy == true else lastFmConnecting
                                         SettingsActionCard(
-                                            icon = if (page == ScrobblerSettingsPage.LASTFM) QualityGlyphs.LastFm else Icons.Rounded.Album,
+                                            icon = when (page) {
+                                                ScrobblerSettingsPage.LASTFM -> QualityGlyphs.LastFm
+                                                ScrobblerSettingsPage.LISTENBRAINZ -> SettingsServiceGlyphs.ListenBrainz
+                                                ScrobblerSettingsPage.LIBREFM -> Icons.Rounded.Album
+                                            },
                                             iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                             iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                                             title = page.title,
@@ -2704,11 +2733,6 @@ fun SettingsScreen(
     }
     }
 
-    // -- Custom color wheel dialog (par 8.4) --
-    if (state.showColorWheel) {
-        ColorWheelSheet(onDismiss = viewModel::dismissColorWheel, onApply = viewModel::applyCustomColor)
-    }
-
     // -- Clear-all-data confirm --
     if (state.showClearAllConfirm) {
         AlertDialog(
@@ -3031,6 +3055,17 @@ fun SettingsScreen(
                 showLyricsStyleDialog = false
             },
             onDismiss = { showLyricsStyleDialog = false },
+        )
+    }
+
+    if (showNowPlayingDesignDialog) {
+        NowPlayingDesignDialog(
+            current = misc.nowPlayingDesign,
+            onSelect = {
+                viewModel.setNowPlayingDesign(it)
+                showNowPlayingDesignDialog = false
+            },
+            onDismiss = { showNowPlayingDesignDialog = false },
         )
     }
 

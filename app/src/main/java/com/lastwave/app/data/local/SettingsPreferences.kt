@@ -70,13 +70,17 @@ enum class LyricsProvider(val id: String, val title: String, val subtitle: Strin
     YOUTUBE_MUSIC("youtube_music", "YouTube Music", "Time-synced & plain lyrics from the video's Lyrics tab first"),
     MEGALOBIZ("megalobiz", "Megalobiz", "Community line-synced LRC first"),
     SPOTIFY("spotify", "Spotify", "Spotify Color Lyrics time-synced lyrics first"),
-    GENIUS("genius", "Genius", "Plain-text web catalogue, tried last");
+    GENIUS("genius", "Genius", "Plain-text web catalogue, tried last"),
+    YOULYPLUS("youlyplus", "YouLyPlus", "Word-synced lyrics with line and plain fallbacks"),
+    NETEASE("netease", "NetEase", "Word-synced lyrics with line-synced fallback"),
+    PAXSENIX("paxsenix", "Paxsenix", "Word-synced lyrics with line and plain fallbacks");
 
     val isWordProvider: Boolean get() =
         this == LASTWAVE || this == LRC_RED || this == APPLE_MUSIC || this == BETTER_LYRICS || this == KUGOU ||
             this == BINI_LYRICS || this == SPOTIFY ||
             this == BETTER_LYRICS_PORTATO || this == LYRICS_PLUS || this == UNISON ||
-            this == YOUTUBE_CAPTIONS || this == YOUTUBE_MUSIC || this == MEGALOBIZ || this == GENIUS
+            this == YOUTUBE_CAPTIONS || this == YOUTUBE_MUSIC || this == MEGALOBIZ || this == GENIUS ||
+            this == YOULYPLUS || this == NETEASE || this == PAXSENIX
 
     companion object {
         fun fromId(id: String?): LyricsProvider =
@@ -134,6 +138,18 @@ enum class NowPlayingBackgroundStyle(val id: String, val title: String, val subt
             }
             return if (legacyRotatingEnabled == false) STATIC_BLUR else FLUID
         }
+    }
+}
+
+enum class NowPlayingDesign(val id: String, val title: String, val subtitle: String) {
+    CLASSIC("classic", "Classic", "The original artwork player"),
+    ORBIT("orbit", "Orbit", "Circular artwork and a spacious centered stage"),
+    MOSAIC("mosaic", "Mosaic", "Asymmetric artwork with a bold editorial title"),
+    FOCUS("focus", "Focus", "A compact sleeve above a soft tonal control deck"),
+    GALLERY("gallery", "Gallery", "An arched artwork portrait with a quiet caption");
+
+    companion object {
+        fun fromId(id: String?): NowPlayingDesign = entries.firstOrNull { it.id == id } ?: CLASSIC
     }
 }
 
@@ -235,6 +251,8 @@ data class MiscSettings(
     val buttonNowPlayingEnabled: Boolean = false,
     /** When true, shows synced music video option in the Now Playing menu (Settings -> Experimental). On by default. */
     val musicVideoEnabled: Boolean = true,
+    val musicVideoFullBleed: Boolean = false,
+    val nowPlayingDesign: NowPlayingDesign = NowPlayingDesign.CLASSIC,
     /** When true (default), shows AutoEQ and Parametric EQ card in Now Playing audio controls sheet. */
     val showAutoEqInVolumePanel: Boolean = true,
     val wordByWordLyrics: Boolean = true,
@@ -319,6 +337,8 @@ data class MiscSettings(
     val addonEnabled: Boolean = true,
     /** Configured HTTP addons supporting multiple concurrent servers. */
     val httpAddons: List<HttpAddonConfig> = emptyList(),
+    /** Several addons: ask them all at once (race) or one after another in list order. */
+    val addonRace: Boolean = true,
     /** Ids of Home tab sections the user hid ([HomeSection.id]).
      *  Empty = everything visible. Unknown ids are dropped on read. */
     val hiddenHomeSections: Set<String> = emptySet(),
@@ -563,6 +583,8 @@ class SettingsPreferences @Inject constructor(
         val SYSTEM_EFFECTS_MODE = booleanPreferencesKey("lw_system_effects_mode")
         val BUTTON_NOW_PLAYING_ENABLED = booleanPreferencesKey("lw_button_now_playing_enabled")
         val MUSIC_VIDEO_ENABLED = booleanPreferencesKey("lw_music_video_enabled")
+        val MUSIC_VIDEO_FULL_BLEED = booleanPreferencesKey("lw_music_video_full_bleed")
+        val NOW_PLAYING_DESIGN = stringPreferencesKey("lw_now_playing_design")
         val SHOW_AUTO_EQ_IN_VOLUME_PANEL = booleanPreferencesKey("lw_show_auto_eq_in_volume_panel")
         val USE_ALBUM_ARTIST_FOLDERS = booleanPreferencesKey("lw_use_album_artist_folders")
         val PRIMARY_ARTIST_ONLY = booleanPreferencesKey("lw_primary_artist_only")
@@ -575,6 +597,7 @@ class SettingsPreferences @Inject constructor(
         val ADDON_NAME = stringPreferencesKey("lw_addon_name")
         val ADDON_ENABLED = booleanPreferencesKey("lw_addon_enabled")
         val HTTP_ADDONS_JSON = stringPreferencesKey("lw_http_addons_json")
+        val ADDON_RACE = booleanPreferencesKey("lw_addon_race")
         val CANVAS_ENABLED = booleanPreferencesKey("lw_canvas_enabled")
         val CANVAS_FULL_BLEED = booleanPreferencesKey("lw_canvas_full_bleed")
         val CANVAS_GRADIENT_BLUR_ENABLED = booleanPreferencesKey("lw_canvas_gradient_blur_enabled")
@@ -647,6 +670,8 @@ class SettingsPreferences @Inject constructor(
                 systemEffectsMode = p.readSafely(Keys.SYSTEM_EFFECTS_MODE) ?: false,
                 buttonNowPlayingEnabled = p.readSafely(Keys.BUTTON_NOW_PLAYING_ENABLED) ?: false,
                 musicVideoEnabled = p.readSafely(Keys.MUSIC_VIDEO_ENABLED) ?: true,
+                musicVideoFullBleed = p.readSafely(Keys.MUSIC_VIDEO_FULL_BLEED) ?: false,
+                nowPlayingDesign = NowPlayingDesign.fromId(p.readSafely(Keys.NOW_PLAYING_DESIGN)),
                 showAutoEqInVolumePanel = p.readSafely(Keys.SHOW_AUTO_EQ_IN_VOLUME_PANEL) ?: true,
                 isStudioMasterClarityEnabled = p.readSafely(Keys.MUSIC_ENHANCER) ?: true,
                 // Clarity is a single on/off again: always the Reference curve, never bypassed on spatial.
@@ -705,6 +730,7 @@ class SettingsPreferences @Inject constructor(
                 addonName = primaryAddon?.name ?: legacyName,
                 addonEnabled = primaryAddon?.enabled ?: legacyEnabled,
                 httpAddons = resolvedAddons,
+                addonRace = p.readSafely(Keys.ADDON_RACE) ?: true,
                 canvasEnabled = p.readSafely(Keys.CANVAS_ENABLED) ?: true,
                 canvasFullBleed = p.readSafely(Keys.CANVAS_FULL_BLEED) ?: true,
                 canvasGradientBlurEnabled = p.readSafely(Keys.CANVAS_GRADIENT_BLUR_ENABLED) ?: false,
@@ -782,6 +808,26 @@ class SettingsPreferences @Inject constructor(
     val httpAddons: StateFlow<List<HttpAddonConfig>> = settings
         .map { it.httpAddons }
         .stateIn(CoroutineScope(Dispatchers.IO + SupervisorJob()), SharingStarted.Eagerly, emptyList())
+
+    val addonRace: StateFlow<Boolean> = settings
+        .map { it.addonRace }
+        .stateIn(CoroutineScope(Dispatchers.IO + SupervisorJob()), SharingStarted.Eagerly, true)
+
+    suspend fun setAddonRace(enabled: Boolean) {
+        dataStore.edit { it[Keys.ADDON_RACE] = enabled }
+    }
+
+    suspend fun moveHttpAddon(id: String, offset: Int) {
+        dataStore.edit { prefs ->
+            val current = getCurrentAddons(prefs)
+            val from = current.indexOfFirst { it.id == id }
+            val to = from + offset
+            if (from < 0 || to !in current.indices) return@edit
+            val updated = current.toMutableList().apply { add(to, removeAt(from)) }
+            prefs[Keys.HTTP_ADDONS_JSON] = Json.encodeToString(updated)
+            syncLegacyAddonKeys(prefs, updated)
+        }
+    }
 
     suspend fun addHttpAddon(url: String, name: String): HttpAddonConfig {
         val trimmedUrl = url.trim()
@@ -1034,6 +1080,14 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setShowAutoEqInVolumePanel(enabled: Boolean) {
         dataStore.edit { it[Keys.SHOW_AUTO_EQ_IN_VOLUME_PANEL] = enabled }
+    }
+
+    suspend fun setMusicVideoFullBleed(enabled: Boolean) {
+        dataStore.edit { it[Keys.MUSIC_VIDEO_FULL_BLEED] = enabled }
+    }
+
+    suspend fun setNowPlayingDesign(design: NowPlayingDesign) {
+        dataStore.edit { it[Keys.NOW_PLAYING_DESIGN] = design.id }
     }
 
     suspend fun setButtonNowPlayingEnabled(enabled: Boolean) {

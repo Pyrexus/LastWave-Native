@@ -1027,6 +1027,12 @@
     <string name="mod_test_cd">Test connection</string>
     <string name="mod_edit_cd">Edit Addon URL</string>
     <string name="mod_remove_cd">Remove Addon</string>
+    <string name="mod_move_up_cd">Move up</string>
+    <string name="mod_move_down_cd">Move down</string>
+    <string name="mod_addon_race">Race</string>
+    <string name="mod_addon_race_desc">Every addon is asked at once; the first one that has the track plays it</string>
+    <string name="mod_addon_order">Order</string>
+    <string name="mod_addon_order_desc">Addons are asked one after another, in the order above</string>
 
     <!-- External playlist import -->
     <string name="imp_clear_cd">Clear</string>
@@ -1108,6 +1114,9 @@
     <string name="set_discord_title">Discord Rich Presence</string>
     <string name="set_discord_on">On • your track, quality and cover show on your Discord profile</string>
     <string name="set_discord_off">Off • LastWave stays off your Discord profile</string>
+    <string name="set_discord_paused_title">Show When Paused</string>
+    <string name="set_discord_paused_on">On • a Paused card stays up for up to 10 minutes</string>
+    <string name="set_discord_paused_off">Off • the card clears as soon as you pause</string>
     <string name="set_tg_sub">Join @clashprojects on Telegram</string>
     <string name="set_discord_support">Discord Support</string>
     <string name="set_discord_support_sub">Join our Discord community</string>

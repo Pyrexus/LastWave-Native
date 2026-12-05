@@ -177,8 +177,9 @@ fun HomeScreen(
     var showJamSheet by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(viewModel) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+    val visible = com.lastwave.app.ui.common.LocalAmbientAnimationsActive.current
+    LaunchedEffect(viewModel, lifecycleOwner, visible) {
+        if (visible) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.pollWhileActive()
         }
     }
@@ -257,11 +258,7 @@ fun HomeScreen(
                 if (showLocalBanner) localBanner()
             } else {
                 // Honest label: local Room aggregates are plays, not global scrobbles.
-                val headlineLabel = when {
-                    stats.countsAreLowerBounds -> "Plays (minimum)"
-                    uiState.isLocalStatsMode && !uiState.isViewingFriend -> "Plays"
-                    else -> "Scrobbles"
-                }
+                val headlineLabel = if (uiState.isLocalStatsMode && !uiState.isViewingFriend) "Plays" else "Scrobbles"
                 // Banner and card condense into one row as the list scrolls up,
                 // and open again when the list is scrolled back to its top.
                 CollapsingStatsHeader(

@@ -3,10 +3,11 @@ package com.lastwave.app.ui.stats
 import androidx.compose.runtime.Immutable
 
 enum class StatsTimeRange(val label: String) {
-    ALL_TIME("All Time"),
+    TODAY("Today"),
     WEEK("Week"),
     MONTH_TO_DATE("Month"),
     YEAR_TO_DATE("Year"),
+    ALL_TIME("All Time"),
 }
 
 enum class TimelineMetric(val label: String) {
@@ -38,6 +39,8 @@ data class RankedCategoryItem(
     val durationLabel: String,
     val progress: Float,
     val artworkUrl: String? = null,
+    val artworkName: String = title,
+    val artworkArtist: String = subtitle,
 )
 
 @Immutable
@@ -174,4 +177,7 @@ data class ListeningStatsUiState(
     val activityHeatmap: List<HeatmapDay> = emptyList(),
     val consistency: ConsistencyScoreData? = null,
     val stages: ListeningStagesData? = null,
+    val canSyncListenBrainz: Boolean = false,
+    val isSyncingListenBrainz: Boolean = false,
+    val syncStatus: String? = null,
 )
