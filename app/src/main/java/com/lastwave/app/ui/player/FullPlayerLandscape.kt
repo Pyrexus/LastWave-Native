@@ -345,6 +345,9 @@ internal fun FullPlayerLandscape(
     state: MusicPlayerState,
     player: MusicPlayer,
     progressState: StateFlow<PlaybackProgressState>?,
+    lyricsState: LyricsUiState = LyricsUiState.Idle,
+    lyricsOffsetMs: Long = 0L,
+    nowPlayingMiniLyricsEnabled: Boolean = false,
     seekbarStyle: SeekbarStyle = SeekbarStyle.DEFAULT,
     nowPlayingDesign: com.lastwave.app.data.local.NowPlayingDesign = com.lastwave.app.data.local.NowPlayingDesign.CLASSIC,
     wavySeekbarEnabled: Boolean = (seekbarStyle == SeekbarStyle.WAVY),
@@ -359,6 +362,7 @@ internal fun FullPlayerLandscape(
     isLiked: Boolean,
     onToggleLiked: () -> Unit,
     onDoubleTapLike: () -> Unit,
+    likeAnimationTrigger: Int,
     youTubeLiked: Boolean?,
     onToggleYouTubeLike: () -> Unit,
     onOpenArtist: (String) -> Unit,
@@ -391,6 +395,7 @@ internal fun FullPlayerLandscape(
             fullBleed = canvasFullBleed,
             resolvedArtworkUrl = resolvedArtworkUrl,
             onDoubleTapLike = onDoubleTapLike,
+            likeAnimationTrigger = likeAnimationTrigger,
             shownDismissY = shownDismissY,
             swipeThreshold = swipeThreshold,
             isVideoActive = isVideoActive,
@@ -410,6 +415,25 @@ internal fun FullPlayerLandscape(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val resolvedProgressState = progressState ?: player.progressState
+
+            NowPlayingMiniLyrics(
+                enabled = nowPlayingMiniLyricsEnabled,
+                trackKey = lyricsTrackKey(track),
+                lyricsState = lyricsState,
+                progressState = resolvedProgressState,
+                isPlaying = state.isPlaying && !state.isBuffering,
+                playbackSpeed = state.speed,
+                lyricsOffsetMs = lyricsOffsetMs,
+                onOpenFullLyrics = { onTabChange(FullPlayerTab.LYRICS) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+            )
+            if (nowPlayingMiniLyricsEnabled) {
+                Spacer(Modifier.height(6.dp))
+            }
+
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -516,10 +540,10 @@ internal fun FullPlayerLandscape(
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(if (nowPlayingMiniLyricsEnabled) 12.dp else 18.dp))
 
             SeekBar(
-                progressState = progressState ?: player.progressState,
+                progressState = resolvedProgressState,
                 isPlaying = state.isPlaying,
                 trackKey = track.videoId ?: "${track.artist}|${track.title}",
                 seekbarStyle = seekbarStyle,
@@ -545,11 +569,11 @@ internal fun FullPlayerLandscape(
                 onClick = onOpenSignalPath,
                 modifier = Modifier.offset(y = (-2).dp),
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (nowPlayingMiniLyricsEnabled) 10.dp else 14.dp))
 
             MainControls(state, player, isTranslucent = LocalLiquidGlass.current, design = nowPlayingDesign)
 
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(if (nowPlayingMiniLyricsEnabled) 16.dp else 26.dp))
 
             PlayerUtilityControls(
                 state = state,
@@ -577,6 +601,7 @@ internal fun LandscapeArtworkPane(
     canvas: com.lastwave.app.data.canvas.CanvasArtwork?,
     resolvedArtworkUrl: String?,
     onDoubleTapLike: () -> Unit,
+    likeAnimationTrigger: Int,
     shownDismissY: Float,
     swipeThreshold: Float,
     isVideoActive: Boolean,
@@ -774,6 +799,14 @@ internal fun LandscapeArtworkPane(
                     }
                 }
             }
+        }
+
+        if (!isVideoActive) {
+            PlayerLikeAnimation(
+                trigger = likeAnimationTrigger,
+                trackKey = lyricsTrackKey(track),
+                modifier = Modifier.align(Alignment.Center),
+            )
         }
 
             androidx.compose.animation.AnimatedVisibility(

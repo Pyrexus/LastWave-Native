@@ -666,20 +666,47 @@ fun MainShell(
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.Start),
                 ) {
                     com.lastwave.app.ui.home.ProfileAvatar(
                         avatarUrl = ytConnection.photoUrl.takeIf { ytConnection.isConnected },
                         modifier = Modifier.size(64.dp),
                     )
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { profileImagePicker.launch(arrayOf("image/*")) }, modifier = Modifier.weight(1f)) {
-                            Text("Change profile picture")
+                    Column(
+                        horizontalAlignment = Alignment.Start,
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { profileImagePicker.launch(arrayOf("image/*")) }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = "Change profile picture",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
                         }
-                        if (customProfileImage != null) {
-                            TextButton(onClick = { profileImageViewModel.resetImage(context) }) {
-                                Text("Reset")
-                            }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = customProfileImage != null) {
+                                    profileImageViewModel.resetImage(context)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = "Reset",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (customProfileImage != null) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                },
+                            )
                         }
                     }
                 }
