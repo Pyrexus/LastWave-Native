@@ -1,9 +1,8 @@
 package com.lastwave.app.playback.auto
 
 import android.os.Bundle
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.MoreExecutors
-import com.google.common.util.concurrent.SettableFuture
+import android.support.v4.media.MediaBrowserCompat
+import androidx.media.MediaBrowserServiceCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -28,15 +27,19 @@ internal class AndroidAutoBrowser(
         changed()
     }
 
-    fun <T> load(key: String, fallback: T, block: suspend () -> T): ListenableFuture<T> {
+    fun load(
+        key: String,
+        result: MediaBrowserServiceCompat.Result<List<MediaBrowserCompat.MediaItem>>,
+        block: suspend () -> List<MediaBrowserCompat.MediaItem>,
+    ) {
         activate()
-        val result = SettableFuture.create<T>()
+        result.detach()
         requests.remove(key)?.cancel()
         if (requests.size >= MAX_REQUESTS) requests.remove(requests.keys.first())?.cancel()
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            var value = fallback
+            var items = emptyList<MediaBrowserCompat.MediaItem>()
             try {
-                value = withTimeoutOrNull(REQUEST_TIMEOUT_MS) { block() } ?: fallback
+                items = withTimeoutOrNull(REQUEST_TIMEOUT_MS) { block() }.orEmpty()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -44,14 +47,13 @@ internal class AndroidAutoBrowser(
                 android.util.Log.w("AndroidAuto", "Browser request failed", error)
             } finally {
                 val job = currentCoroutineContext()[Job]
-                result.set(value)
+                // A superseded request completes empty rather than publishing stale results.
+                runCatching { result.sendResult(items) }
                 if (requests[key] === job) requests.remove(key)
             }
         }
-        result.addListener({ if (result.isCancelled) job.cancel() }, MoreExecutors.directExecutor())
         requests[key] = job
         job.start()
-        return result
     }
 
     fun unsubscribe(prefix: String) {
@@ -80,7 +82,7 @@ internal class AndroidAutoBrowser(
             ) || hints?.getBoolean(CONTENT_STYLE_SUPPORTED, false) == true || recent(hints)
 
         fun recent(hints: Bundle?): Boolean =
-            hints?.getBoolean("android.service.media.extra.RECENT", false) == true ||
-                hints?.getBoolean("android.service.media.extra.SUGGESTED", false) == true
+            hints?.getBoolean(MediaBrowserServiceCompat.BrowserRoot.EXTRA_RECENT, false) == true ||
+                hints?.getBoolean(MediaBrowserServiceCompat.BrowserRoot.EXTRA_SUGGESTED, false) == true
     }
 }

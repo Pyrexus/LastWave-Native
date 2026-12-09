@@ -138,13 +138,6 @@ class NativeProcessingAudioSink(
     private var pendingOutput: ByteBuffer? = null
     @Volatile
     private var lastVolume = 1f
-    private var rendererVolume = 1f
-    private var requestedPlayerVolume = 1f
-    private var requestedVolumeChanges = 0
-    private var focusOwner = false
-    private var focusVolumeMultiplier = 1f
-    private var inheritedFocusVolumeMultiplier = 1f
-    @Volatile var onFocusVolumeMultiplierChanged: ((Float) -> Unit)? = null
     // Buffer already gain-scaled for the current direct-passthrough buffer
     // (see handleDirectPassthrough). Renderer thread only.
     private var lastGainBuffer: ByteBuffer? = null
@@ -644,7 +637,10 @@ class NativeProcessingAudioSink(
         playing = true
         // The clock stood still during the pause: measure the stall from now.
         internalStall.reset()
-        if (usbExclusive) return
+        if (usbExclusive) {
+            exclusiveUsb?.setPaused(false)
+            return
+        }
         if (internalActive) {
             if (internalDirect?.play() == true) return
             Log.w(TAG, "Internal direct start failed; falling back to the mixer path")
@@ -1876,50 +1872,21 @@ class NativeProcessingAudioSink(
         fallbackDelegate.setOffloadDelayPadding(delayInFrames, paddingInFrames)
     }
 
-    // These markers are PlayerMessages on the renderer thread. ExoPlayer's
-    // focus-scaled volume must be paired with the matching requested volume;
-    // reading player.volume on another thread races every AutoMix fade.
-    fun beginRequestedPlayerVolume() {
-        requestedVolumeChanges++
-    }
-
-    fun endRequestedPlayerVolume(volume: Float) {
-        requestedPlayerVolume = volume.coerceIn(0f, 1f)
-        requestedVolumeChanges = (requestedVolumeChanges - 1).coerceAtLeast(0)
-        updateFocusVolumeMultiplier()
-        applyOutputVolume()
-    }
-
-    fun setFocusOwner(value: Boolean) {
-        focusOwner = value
-        updateFocusVolumeMultiplier()
-        if (value) onFocusVolumeMultiplierChanged?.invoke(focusVolumeMultiplier)
-    }
-
-    fun setInheritedFocusVolumeMultiplier(value: Float) {
-        inheritedFocusVolumeMultiplier = value.coerceIn(0f, 1f)
-        applyOutputVolume()
-    }
-
     override fun setVolume(volume: Float) {
-        rendererVolume = volume.coerceIn(0f, 1f)
-        updateFocusVolumeMultiplier()
-        applyOutputVolume()
-    }
-
-    private fun updateFocusVolumeMultiplier() {
-        if (requestedVolumeChanges != 0 || requestedPlayerVolume <= 0f) return
-        val multiplier = (rendererVolume / requestedPlayerVolume).coerceIn(0f, 1f)
-        if (kotlin.math.abs(multiplier - focusVolumeMultiplier) < 1e-4f) return
-        focusVolumeMultiplier = multiplier
-        if (focusOwner) onFocusVolumeMultiplierChanged?.invoke(multiplier)
-    }
-
-    private fun applyOutputVolume() {
-        lastVolume = (rendererVolume * inheritedFocusVolumeMultiplier).coerceIn(0f, 1f)
-        exclusiveUsb?.setFocusVolumeMultiplier(focusVolumeMultiplier * inheritedFocusVolumeMultiplier)
-        exclusiveUsb?.setVolume(lastVolume)
-        syncDelegateVolume()
+        // Recorded: Media3's audio-focus manager scales this on transient
+        // duck, bypassing ExoPlayer.getVolume. Bit-perfect verification must
+        // observe the gain that actually reaches AudioTrack, not the request.
+        lastVolume = volume
+        exclusiveUsb?.setVolume(volume)
+        // Exclusive usbdevfs never uses AudioTrack volume. Feature Unit
+        // volume (when present) keeps PCM untouched. Mixer BIT_PERFECT
+        // ignores AudioTrack volume, so the direct path pins platform gain
+        // at unity and scales in software only when exclusive is off.
+        val forwarded = if (usbExclusive || internalActive ||
+            (bitPerfectRequested && bitPerfectAtConfigure && mixerIgnoresVolume && !processingActive)
+        ) 1f else volume
+        enhancedDelegate.setVolume(forwarded)
+        fallbackDelegate.setVolume(forwarded)
     }
 
     /** Last gain reaching the output (1 = unity). */
@@ -1946,7 +1913,7 @@ class NativeProcessingAudioSink(
             // STATE_BUFFERING (e.g. refilling SampleQueue right after a
             // forward seek). Setting exclusiveUsb.setPaused(true) here locks
             // out handleBuffer() pre-fill and cuts off queued post-seek audio.
-            // Transport and focus suppression are synchronized by MusicPlayer.
+            // User/focus pause state is driven by playWhenReady in MusicPlayer.
             return
         }
         if (internalActive) {

@@ -3,6 +3,7 @@ package com.lastwave.app.playback
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -166,9 +167,7 @@ internal fun MusicPlayer.prepareForCast(): MusicPlayerState {
         discoverQueueLoadJob?.cancel()
         radioQueueLoadJob?.cancel()
         cancelCrossfade()
-        abandonCustomOutputFocus()
         if (playerDelegate.isInitialized()) {
-            player.pause()
             player.stop()
             player.clearMediaItems()
         }

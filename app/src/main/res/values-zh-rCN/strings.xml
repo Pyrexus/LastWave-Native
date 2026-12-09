@@ -1428,6 +1428,8 @@
     <string name="settings_menu_blur_sub">模糊歌曲选项和上下文菜单后方的背景</string>
     <string name="settings_lyrics_settings">歌词设置</string>
     <string name="settings_lyrics_settings_sub">歌词来源、同步偏移、文字大小和按钮显示</string>
+    <string name="settings_pause_on_zero_volume">音量为 0 时暂停播放</string>
+    <string name="settings_pause_on_zero_volume_desc">媒体音量降至 0 时自动暂停播放</string>
 
     <!-- 曲目、艺人和歌单菜单 -->
     <string name="menu_copy_song">复制歌曲信息</string>

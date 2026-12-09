@@ -23,7 +23,6 @@ import com.lastwave.app.playback.MusicPlayer
 import com.lastwave.app.playback.MusicPlayerState
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toPlayableTrack
-import com.lastwave.app.playback.playFromLibrary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import dagger.Lazy
@@ -108,9 +107,9 @@ class AndroidAutoBrowseLibrary @Inject constructor(
         (playlists + tracks.map { track -> trackItem(trackId("auto:search:$token", track), track) }).take(40)
     }
 
-    suspend fun playSearch(query: String, extras: Bundle?, player: MusicPlayer, playWhenReady: Boolean = true): Boolean {
+    suspend fun playSearch(query: String, extras: Bundle?, player: MusicPlayer): Boolean {
         val request = AutoVoiceRequest.from(query, extras)
-        if (request.query.isBlank()) return playAnything(player, playWhenReady)
+        if (request.query.isBlank()) return playAnything(player)
         val matchedPlaylist = withContext(Dispatchers.IO) {
             val candidates = mergedPlaylists()
             candidates.firstOrNull { it.title.equals(request.playlist.ifBlank { request.query }, true) }
@@ -119,7 +118,7 @@ class AndroidAutoBrowseLibrary @Inject constructor(
                     candidates.firstOrNull { it.title.contains(request.query, true) }
                 } else null
         }
-        if (matchedPlaylist != null) return playMediaId("auto:playlist:${matchedPlaylist.id}", player, playWhenReady)
+        if (matchedPlaylist != null) return playMediaId("auto:playlist:${matchedPlaylist.id}", player)
         val tracks = withContext(Dispatchers.IO) {
             when (request.focus) {
                 AutoVoiceRequest.Focus.ARTIST -> {
@@ -150,7 +149,7 @@ class AndroidAutoBrowseLibrary @Inject constructor(
             }
         }
         if (tracks.isEmpty()) return false
-        return playQueue(tracks, 0, player, playWhenReady)
+        return playQueue(tracks, 0, player)
     }
 
     private fun rootItems() = AutoBrowseContract.ROOT_TABS.map { (id, labels) ->
@@ -216,17 +215,14 @@ class AndroidAutoBrowseLibrary @Inject constructor(
         else -> emptyList()
     }
 
-    suspend fun playMediaId(mediaId: String, player: MusicPlayer, playWhenReady: Boolean = true): Boolean {
-        if (mediaId == RECENT_ID) return playAnything(player, playWhenReady)
+    suspend fun playMediaId(mediaId: String, player: MusicPlayer): Boolean {
+        if (mediaId == RECENT_ID) return playAnything(player)
         if (mediaId.startsWith("auto:queue:")) return withContext(Dispatchers.Main.immediate) {
             val parts = mediaId.removePrefix("auto:queue:").split(':', limit = 2)
             val index = parts.firstOrNull()?.toIntOrNull() ?: return@withContext false
             val queue = player.state.value.queue.ifEmpty { player.state.value.current?.let(::listOf).orEmpty() }
             if (index !in queue.indices || AutoBrowseContract.identity(queue[index]) != parts.getOrNull(1)) false
-            else {
-                player.playFromLibrary(queue, index, sourceLabel = player.state.value.sourceLabel, playWhenReady = playWhenReady)
-                true
-            }
+            else { player.seekToQueueItem(index); true }
         }
         val (tracks, selected) = withContext(Dispatchers.IO) {
             if (mediaId.startsWith("auto:track:")) {
@@ -237,10 +233,10 @@ class AndroidAutoBrowseLibrary @Inject constructor(
                 values to values.indexOfFirst { AutoBrowseContract.identity(it) == parts.getOrNull(1) }
             } else collectionTracks(mediaId) to 0
         }
-        return playQueue(tracks, selected, player, playWhenReady)
+        return playQueue(tracks, selected, player)
     }
 
-    private suspend fun playQueue(tracks: List<PlayableTrack>, index: Int, player: MusicPlayer, playWhenReady: Boolean): Boolean {
+    private suspend fun playQueue(tracks: List<PlayableTrack>, index: Int, player: MusicPlayer): Boolean {
         if (index !in tracks.indices) return false
         val track = tracks[index]
         val resumePosition = if (track.mediaType == MediaType.PODCAST_EPISODE) {
@@ -252,26 +248,19 @@ class AndroidAutoBrowseLibrary @Inject constructor(
             }
         } else 0L
         return withContext(Dispatchers.Main.immediate) {
-            player.playFromLibrary(
-                tracks, index, resumePosition,
-                if (track.mediaType == MediaType.PODCAST_EPISODE) "Android Auto Podcasts" else "Android Auto",
-                playWhenReady,
-            )
+            if (track.mediaType == MediaType.PODCAST_EPISODE) {
+                player.playPodcastQueue(tracks, index, resumePosition, "Android Auto Podcasts")
+            } else player.playQueue(tracks, startIndex = index, sourceLabel = "Android Auto")
             true
         }
     }
 
-    private suspend fun playAnything(player: MusicPlayer, playWhenReady: Boolean): Boolean {
+    private suspend fun playAnything(player: MusicPlayer): Boolean {
         if (withContext(Dispatchers.Main.immediate) {
-                val state = player.state.value
-                if (state.current == null) false else {
-                    if (playWhenReady) player.resume()
-                    else player.playFromLibrary(state.queue.ifEmpty { listOf(state.current) }, state.currentIndex.coerceAtLeast(0), state.positionMs, state.sourceLabel, false)
-                    true
-                }
+                if (player.state.value.current == null) false else { player.resume(); true }
             }) return true
         val tracks = withContext(Dispatchers.IO) { songs() }
-        return playQueue(tracks, 0, player, playWhenReady)
+        return playQueue(tracks, 0, player)
     }
 
     private fun playlistItem(playlist: SavedPlaylist) = folder(

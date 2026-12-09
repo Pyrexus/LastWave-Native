@@ -70,6 +70,7 @@ class DualDeckTransportCoordinator @Inject constructor(
         val userParameters: PlaybackParameters,
         val outgoingTaps: DeckTaps?,
         val incomingTaps: DeckTaps?,
+        val startedAtMs: Long,
     ) {
         var handedOver = false
         var job: Job? = null
@@ -96,7 +97,6 @@ class DualDeckTransportCoordinator @Inject constructor(
     var analysisInput: ((MediaItem) -> AnalysisInput?)? = null
     /** The deck's AutoMix taps; null when its sink is not on the processed float path. */
     var deckSink: ((ExoPlayer) -> DeckTaps?)? = null
-    var setDeckVolume: (ExoPlayer, Float) -> Unit = { deck, volume -> deck.volume = volume }
 
     private var pairKey: String? = null
     private var decision: MixDecision? = null
@@ -132,17 +132,18 @@ class DualDeckTransportCoordinator @Inject constructor(
         baseVolume = volume.coerceIn(0f, 1f)
     }
 
-    /** Park only the follower: pausing the focus owner would cancel its transient-loss recovery. */
+    /** Pause/resume from the transport: a blend holds still instead of finishing unheard. */
     fun setTransportPaused(paused: Boolean) {
         if (transportPaused == paused) return
         transportPaused = paused
         val active = session ?: return
-        val owner = if (active.handedOver) active.incoming else active.outgoing
-        val follower = if (active.handedOver) active.outgoing else active.incoming
         runCatching {
-            if (paused) follower.pause()
-            else if (owner.playWhenReady && owner.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
-                follower.play()
+            if (paused) {
+                active.outgoing.pause()
+                active.incoming.pause()
+            } else {
+                active.outgoing.play()
+                active.incoming.play()
             }
         }
     }
@@ -248,7 +249,7 @@ class DualDeckTransportCoordinator @Inject constructor(
             // incoming one's during the silent lock-in.
             if (plan.beatLocked) armedKicks = deckSink?.invoke(tick.primary)?.kicks?.also { it.enabled = true }
         }
-        if (transportPaused || !tick.primary.isPlaying || standby.playbackState != Player.STATE_READY) return
+        if (transportPaused || !tick.primary.playWhenReady || standby.playbackState != Player.STATE_READY) return
         if (tick.positionMs < plan.startOutAtMs()) return
         val runPlan = if (tick.positionMs > plan.cueOutMs + LATE_START_TOLERANCE_MS) {
             latePlan(plan, tick.positionMs) ?: return
@@ -280,7 +281,7 @@ class DualDeckTransportCoordinator @Inject constructor(
         val userParameters = outgoing.playbackParameters
         val outSink = deckSink?.invoke(outgoing)
         val inSink = deckSink?.invoke(incoming)
-        setDeckVolume(incoming, 0f)
+        incoming.volume = 0f
         if (abs(incoming.currentPosition - startIn) > CUE_TOLERANCE_MS) incoming.seekTo(startIn)
         incoming.playbackParameters = if (plan.beatLocked) PlaybackParameters(plan.tempoRatio, 1f) else userParameters
         plan.bassSwapAtMs?.let { swapAt ->
@@ -309,6 +310,7 @@ class DualDeckTransportCoordinator @Inject constructor(
         val started = Session(
             outgoing, incoming, plan, userParameters,
             outSink, inSink,
+            SystemClock.elapsedRealtime(),
         )
         session = started
         _telemetry.update {
@@ -331,20 +333,15 @@ class DualDeckTransportCoordinator @Inject constructor(
     private suspend fun run(active: Session) {
         val lock = if (active.plan.beatLocked) PhaseLock(active.plan, active.outgoingTaps?.kicks, active.incomingTaps?.kicks) else null
         val level = LevelGuide(active.outgoingTaps?.level, active.incomingTaps?.level)
-        var elapsed = 0L
-        var lastTickAtMs = SystemClock.elapsedRealtime()
         while (scope.isActive) {
             delay(TICK_MS)
-            val nowMs = SystemClock.elapsedRealtime()
-            val tickElapsedMs = nowMs - lastTickAtMs
-            lastTickAtMs = nowMs
             if (transportPaused) {
                 lock?.reset()
                 continue
             }
-            elapsed += tickElapsedMs
             val outgoing = active.outgoing
             val incoming = active.incoming
+            val elapsed = SystemClock.elapsedRealtime() - active.startedAtMs
             val outgoingDone = outgoing.playbackState == Player.STATE_ENDED || outgoing.playerError != null
             if (incoming.playerError != null) {
                 Log.w(TAG, "Incoming deck failed mid-blend", incoming.playerError)
@@ -359,8 +356,8 @@ class DualDeckTransportCoordinator @Inject constructor(
             lock?.update(outgoing, incoming, progress)
             val (outGain, inGain) = MixCurve.gains(progress, active.plan.shape)
             val trim = level.correction(progress, if (outgoingDone) 0f else outGain, inGain)
-            setDeckVolume(outgoing, if (outgoingDone) 0f else (outGain * trim * baseVolume).coerceAtMost(1f))
-            setDeckVolume(incoming, (inGain * trim * baseVolume).coerceAtMost(1f))
+            outgoing.volume = if (outgoingDone) 0f else (outGain * trim * baseVolume).coerceAtMost(1f)
+            incoming.volume = (inGain * trim * baseVolume).coerceAtMost(1f)
             _telemetry.update { it.copy(blendProgress = progress) }
             if (!active.handedOver && (progress >= MixCurve.handOverPoint(active.plan.shape) || outgoingDone)) {
                 handOver(active)
@@ -390,7 +387,7 @@ class DualDeckTransportCoordinator @Inject constructor(
         session = null
         stopKickTaps(active)
         silence(active.outgoing)
-        setDeckVolume(active.incoming, baseVolume)
+        active.incoming.volume = baseVolume
         active.outgoingTaps?.eq?.clear()
         active.incomingTaps?.eq?.restore()
         if (active.plan.beatLocked) glideTempo(active.incoming, active.userParameters)
@@ -426,7 +423,7 @@ class DualDeckTransportCoordinator @Inject constructor(
         stopKickTaps(active)
         if (active.handedOver) {
             silence(active.outgoing)
-            setDeckVolume(active.incoming, baseVolume)
+            active.incoming.volume = baseVolume
             if (active.plan.beatLocked) runCatching { active.incoming.playbackParameters = active.userParameters }
             active.outgoingTaps?.eq?.clear()
             active.incomingTaps?.eq?.restore()
@@ -435,7 +432,7 @@ class DualDeckTransportCoordinator @Inject constructor(
         } else {
             silence(active.incoming)
             runCatching { active.incoming.playbackParameters = active.userParameters }
-            setDeckVolume(active.outgoing, baseVolume)
+            active.outgoing.volume = baseVolume
             active.incomingTaps?.eq?.clear()
             active.outgoingTaps?.eq?.restore()
             Log.i(TAG, "Blend interrupted before hand-over: reverted")
@@ -452,7 +449,7 @@ class DualDeckTransportCoordinator @Inject constructor(
 
     private fun silence(deck: ExoPlayer) {
         runCatching {
-            setDeckVolume(deck, 0f)
+            deck.volume = 0f
             deck.pause()
         }
     }
