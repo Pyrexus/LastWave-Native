@@ -3,7 +3,6 @@ package com.lastwave.app.playback
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Network
 import android.net.Uri
@@ -635,50 +634,33 @@ class MusicPlayer @Inject constructor(
     @Volatile
     internal var lastSysVolumeCheckMs: Long = 0L
 
-    @Volatile
-    internal var pauseOnZeroVolumePref: Boolean = false
+    private var customAudioFocusMode = false
+    private var switchingAudioFocusMode = false
+    private var audioFocusModeGeneration = 0
 
-    internal val zeroVolumePlaybackObserver: ZeroVolumePlaybackObserver by lazy {
-        ZeroVolumePlaybackObserver(
-            context = appContext,
+    internal val customAudioFocusEnabled: Boolean
+        get() = !isCasting && (exclusiveUsbWanted() || internalDirectWanted())
+    internal var customFocusSuppressed = false
+        private set
+    internal val isPlaybackFocusSuppressed: Boolean
+        get() = customFocusSuppressed ||
+            (playerDelegate.isInitialized() && player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+    internal var focusVolumeMultiplier = 1f
+        private set
+    private val customOutputFocus by lazy {
+        CustomOutputAudioFocus(
             audioManager = audioManager,
-            isPauseOnZeroVolumeEnabled = { pauseOnZeroVolumePref },
-            isPlaying = { _state.value.isPlaying },
-            onPausePlayback = { pauseInternal(focusInitiated = false, zeroVolumeInitiated = true) },
-            onResumePlayback = { resume() },
-        )
-    }
-    // ---- App-owned audio focus -------------------------------------------------
-    // The player is built with handleAudioFocus=false (see createPlayer), so
-    // Media3 never answers a focus change itself. Its automatic handling parks
-    // playback in a suppression state â€” playWhenReady stays true, nothing
-    // renders, the clock freezes, the pause icon shows, and it only recovers if
-    // the other app sends AUDIOFOCUS_GAIN. Holders that never do are the
-    // "song pauses and stays paused" bug. Owning focus here turns every state
-    // into an explicit, recoverable one.
-    private val audioFocusLock = Any()
-    private val audioFocusAttributes: android.media.AudioAttributes? by lazy {
-        runCatching {
-            android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
-                .apply {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        setHapticChannelsMuted(false)
-                    }
+            onSuppressionChanged = { suppressed ->
+                customFocusSuppressed = suppressed
+                if (playerDelegate.isInitialized()) {
+                    syncFocusTransport()
+                    refresh(player)
                 }
-                .build()
-        }.getOrNull()
-    }
-    private var audioFocusRequest: AudioFocusRequest? = null
-    /** True while a focus pause waits for GAIN to restore playback. */
-    @Volatile private var focusPauseAwaitingRecovery = false
-    /** Guard so pause() inside pauseForAudioFocus doesn't drop the restore flag. */
-    @Volatile private var pausingForAudioFocus = false
-    /** Volume to re-apply when a duck ends; null when not ducked. */
-    @Volatile private var unduckedVolume: Float? = null
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-        handleAudioFocusChange(change)
+            },
+            onPause = { if (playerDelegate.isInitialized()) player.pause() },
+            onResume = { if (playerDelegate.isInitialized()) player.play() },
+            onVolumeMultiplier = ::setFocusVolumeMultiplier,
+        )
     }
     /** Every ExoPlayer audio sink, so DAC routing/rate follow player rebuilds. */
     internal val audioSinks = CopyOnWriteArrayList<NativeProcessingAudioSink>()
@@ -1116,7 +1098,7 @@ class MusicPlayer @Inject constructor(
             // Users saw "song is over, never skips to next". Force a
             // lossless-first advance; the call is debounced and a no-op
             // when ExoPlayer already moved on.
-            if (playbackState == Player.STATE_ENDED) {
+            if (playbackState == Player.STATE_ENDED && live.playWhenReady && !isPlaybackFocusSuppressed) {
                 checkpointPodcastProgress(completed = true)
                 if (live.repeatMode == Player.REPEAT_MODE_ONE || _state.value.repeatMode == Player.REPEAT_MODE_ONE) {
                     onMain {
@@ -1149,7 +1131,7 @@ class MusicPlayer @Inject constructor(
         }
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             musicHapticsController.onIsPlayingChanged(isPlaying, player.volume)
-            outgoingPlayer?.playWhenReady = isPlaying
+            syncFocusTransport()
             if (isPlaying) {
                 onMain { releaseDeferredPreload() }
                 unavailableSkipJob?.cancel()
@@ -1162,21 +1144,12 @@ class MusicPlayer @Inject constructor(
             }
         }
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, playWhenReadyChangeReason: Int) {
-            // Hold focus exactly while playback is intended: requesting it
-            // anywhere else just fights the other apps that own focus.
-            //
-            // A pause caused by a *focus change* must not abandon the request:
-            // the platform only delivers AUDIOFOCUS_GAIN back to the app that
-            // still owns the lost request, so abandoning here killed
-            // PauseTransiently's recovery path — the song paused for a call or
-            // a notification ding and never resumed. restoreAfterAudioFocus()
-            // drops the request itself on the user's own pause.
-            if (playWhenReady) requestMediaAudioFocus()
-            else if (!pausingForAudioFocus) abandonMediaAudioFocus()
-            // Every pause / play path (button, notification, headset, focus
-            // loss, a new song) lands here: an AutoMix blend must pause and
-            // resume with the transport instead of finishing on its own.
-            runCatching { autoMixCoordinator.get().setTransportPaused(!playWhenReady) }
+            if (customAudioFocusEnabled && !switchingAudioFocusMode) customOutputFocus.onPlaybackIntent(playWhenReady)
+            syncFocusTransport()
+        }
+        override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+            syncFocusTransport()
+            refresh(player)
         }
         override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
             // An AutoMix beat match stretches the deck; the user's speed has not changed.
@@ -1834,6 +1807,13 @@ class MusicPlayer @Inject constructor(
                     internalDirect = internalDirectOutput,
                     loudness = LoudnessStage(loudnessPrefs.settings, loudnessAlbumKey),
                 ).also { createdSink ->
+                    createdSink.onFocusVolumeMultiplierChanged = { multiplier ->
+                        onMain {
+                            if (!customAudioFocusEnabled && activePlayer?.let { playerToSink[it] } === createdSink) {
+                                setFocusVolumeMultiplier(multiplier)
+                            }
+                        }
+                    }
                     createdSink.hapticsAnalyzer = musicHapticsController.createAnalyzer().also(hapticTaps::add)
                     createdSink.onConfiguredFormat = { rateHz, _, _ ->
                         // The crossfade standby arms early and configures its
@@ -2056,10 +2036,6 @@ class MusicPlayer @Inject constructor(
                         }
                     }
                 })
-                // Focus is app-owned (see requestMediaAudioFocus): Media3's
-                // automatic handling answers a transient loss with a playback
-                // suppression that freezes the clock behind a pause icon and
-                // never recovers when the holder withholds AUDIOFOCUS_GAIN.
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
@@ -2067,9 +2043,9 @@ class MusicPlayer @Inject constructor(
                         .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)
                         .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
                         .build(),
-                    /* handleAudioFocus = */ false,
+                    /* handleAudioFocus = */ handleAudioFocus && !customAudioFocusEnabled,
                 )
-                setHandleAudioBecomingNoisy(true)
+                setHandleAudioBecomingNoisy(handleAudioFocus)
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 addListener(object : Player.Listener {
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -2110,6 +2086,8 @@ class MusicPlayer @Inject constructor(
         createPlayer({ nativeAudioEngine.get() }, audioEffectsEngine, true)
             .also { restoredPlayer ->
                 activePlayer = restoredPlayer
+                customAudioFocusMode = customAudioFocusEnabled
+                setAudioFocusOwner(null, restoredPlayer)
                 musicHapticsController.bindToPlayer(restoredPlayer)
                 restoredPlayer.addListener(listener)
                 val restoredSession = pendingRestoredSession
@@ -2143,7 +2121,7 @@ class MusicPlayer @Inject constructor(
                         restoredPlayer.playbackParameters = PlaybackParameters(userPlaybackSpeed, userPlaybackPitch)
                     }
                 }
-                restoredPlayer.volume = appVolume
+                setPlayerVolume(restoredPlayer, appVolume)
                 runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else appVolume) }
                 runCatching { autoMixCoordinator.get().setBaseVolume(appVolume) }
             }
@@ -2154,7 +2132,10 @@ class MusicPlayer @Inject constructor(
 
     @MainThread
     fun release() {
-        zeroVolumePlaybackObserver.unregister()
+        ++audioFocusModeGeneration
+        switchingAudioFocusMode = false
+        customAudioFocusMode = false
+        customOutputFocus.abandon()
         cancelCrossfade()
         activePlayer?.removeListener(listener)
         activePlayer?.release()
@@ -2166,7 +2147,6 @@ class MusicPlayer @Inject constructor(
     }
 
     init {
-        zeroVolumePlaybackObserver.register()
         applicationScope.launch {
             autoMixCoordinator.get().telemetry.collect { tel ->
                 _state.update { it.copy(deckBlendTelemetry = tel) }
@@ -2195,7 +2175,7 @@ class MusicPlayer @Inject constructor(
             outgoing.repeatMode = Player.REPEAT_MODE_OFF
             outgoing.shuffleModeEnabled = false
             incoming.addListener(listener)
-            incoming.setAudioAttributes(incoming.audioAttributes, false)
+            setAudioFocusOwner(outgoing, incoming)
             // The swap happens mid-blend; it must never un-pause the user.
             if (outgoing.playWhenReady) incoming.play() else incoming.pause()
             listener.onMediaItemTransition(incoming.currentMediaItem, Player.MEDIA_ITEM_TRANSITION_REASON_AUTO)
@@ -2207,6 +2187,7 @@ class MusicPlayer @Inject constructor(
             toStop?.stop()
             toStop?.clearMediaItems()
         }
+        autoMixCoord.setDeckVolume = { deck, volume -> setPlayerVolume(deck, volume) }
         autoMixCoord.analysisInput = ::autoMixAnalysisInput
         autoMixCoord.deckSink = { deck -> playerToSink[deck]?.autoMixTaps }
         setupSpatializerListener()
@@ -2419,6 +2400,7 @@ class MusicPlayer @Inject constructor(
                         // STATE_ENDED branch above.
                         pos >= player.duration - END_OF_TRACK_STALL_THRESHOLD_MS &&
                         player.playWhenReady &&
+                        !isPlaybackFocusSuppressed &&
                         !player.isPlaying &&
                         player.playbackState == Player.STATE_READY &&
                         _state.value.error == null &&
@@ -2441,7 +2423,7 @@ class MusicPlayer @Inject constructor(
                     // placeholders and end-of-queue states.
                     val tailNow = SystemClock.elapsedRealtime()
                     val tailKey = "${player.currentMediaItem?.mediaId}|${player.currentMediaItemIndex}"
-                    val tailPinned = player.duration > 0L &&
+                    val tailPinned = !isPlaybackFocusSuppressed && player.duration > 0L &&
                         pos >= player.duration - END_OF_TRACK_STALL_THRESHOLD_MS &&
                         player.playWhenReady &&
                         _state.value.error == null &&
@@ -2584,8 +2566,8 @@ class MusicPlayer @Inject constructor(
                     if (kotlin.math.abs(vol - appVolume) < 1e-4f && _state.value.appVolume == appVolume) return@onMain
                     appVolume = vol
                     _state.update { if (it.isCasting) it else it.copy(appVolume = vol) }
-                    if (playerDelegate.isInitialized() && unduckedVolume == null) {
-                        runCatching { player.volume = vol }
+                    if (playerDelegate.isInitialized()) {
+                        runCatching { setPlayerVolume(player, vol) }
                     }
                     runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else vol) }
                     runCatching { autoMixCoordinator.get().setBaseVolume(vol) }
@@ -2608,7 +2590,6 @@ class MusicPlayer @Inject constructor(
                 autoplaySimilarEnabled = settings.autoplaySimilarEnabled
                 crossfadeDurationMs = settings.crossfadeSeconds.coerceIn(1, 12) * 1000L
                 stopPlaybackOnTaskRemovedPref = settings.stopPlaybackOnTaskRemoved
-                pauseOnZeroVolumePref = settings.pauseOnZeroVolume
                 if (settings.wifiStreamingQuality != previousPlaybackSettings.wifiStreamingQuality ||
                     settings.cellularStreamingQuality != previousPlaybackSettings.cellularStreamingQuality
                 ) {
@@ -2692,7 +2673,12 @@ class MusicPlayer @Inject constructor(
         }
 
         applicationScope.launch {
-            usbDacMonitor.state.collect {
+            var previousPeripheral: UsbDacInfo? = null
+            usbDacMonitor.state.collect { usbState ->
+                val disconnectedExclusive = previousPeripheral?.hasUsbPeripheral == true &&
+                    usbState.dac?.hasUsbPeripheral != true && usbExclusivePrefEnabled && bitPerfectEnabled
+                previousPeripheral = usbState.dac
+                if (disconnectedExclusive) pause()
                 if (bitPerfectEnabled && usbExclusivePrefEnabled) {
                     maybeRequestUsbPermission()
                 }
@@ -2784,8 +2770,6 @@ class MusicPlayer @Inject constructor(
         startPositionMs: Long = 0L,
         playWhenReady: Boolean = true,
     ) {
-        if (playWhenReady && zeroVolumePlaybackObserver.shouldBlockPlayAction()) return
-        zeroVolumePlaybackObserver.onManualAction()
         pendingRestoredSession = null
         disableDiscoverQueue()
         disableRadioQueue()
@@ -2841,6 +2825,7 @@ class MusicPlayer @Inject constructor(
         startIndex: Int = 0,
         startPositionMs: Long = 0L,
         sourceLabel: String = "Podcasts",
+        playWhenReady: Boolean = true,
     ) {
         if (tracks.isEmpty()) return
         disableRadioQueue()
@@ -2861,8 +2846,16 @@ class MusicPlayer @Inject constructor(
             startPositionMs = startPositionMs.coerceAtLeast(0L),
             sourceLabel = sourceLabel,
             endlessDiscover = false,
+            playWhenReady = playWhenReady,
         )
     }
+
+    internal fun prepareQueueForSession(
+        tracks: List<PlayableTrack>,
+        index: Int,
+        positionMs: Long,
+        sourceLabel: String,
+    ) = playPodcastQueue(tracks, index, positionMs, sourceLabel, playWhenReady = false)
 
     fun playDiscoverQueue(tracks: List<PlayableTrack>, startIndex: Int = 0) {
         disableRadioQueue()
@@ -2921,8 +2914,6 @@ class MusicPlayer @Inject constructor(
         startShuffled: Boolean = false,
         playWhenReady: Boolean = true,
     ) {
-        if (playWhenReady && zeroVolumePlaybackObserver.shouldBlockPlayAction()) return
-        if (playWhenReady) zeroVolumePlaybackObserver.onManualAction()
         val selectedTrack = tracks[selectedIndex].withYoutubeArtwork()
         PlaybackStartupLog.begin(
             trackId = selectedTrack.internalTrackId?.takeIf { it.isNotBlank() } ?: selectedTrack.videoId.orEmpty(),
@@ -3328,11 +3319,6 @@ class MusicPlayer @Inject constructor(
     }
 
     fun resume() = onMain {
-        if (zeroVolumePlaybackObserver.shouldBlockPlayAction()) return@onMain
-        zeroVolumePlaybackObserver.onManualAction()
-        // An explicit resume replaces any focus-induced pause we owed.
-        focusPauseAwaitingRecovery = false
-        exclusiveUsbOutput.setPaused(false)
         if (isCasting) {
             castPlayback?.play()
             return@onMain
@@ -3394,27 +3380,11 @@ class MusicPlayer @Inject constructor(
             seekTo(0)
             player.prepare()
         }
-        outgoingPlayer?.play()
         player.play()
-        runCatching { autoMixCoordinator.get().setTransportPaused(false) }
+        syncFocusTransport()
     }
 
-    fun pause() = pauseInternal(focusInitiated = false)
-
-    /**
-     * @param focusInitiated true when this pause answers an audio-focus loss.
-     *   Such a pause must leave the focus request in place: the platform only
-     *   delivers AUDIOFOCUS_GAIN back to the app that still owns the lost
-     *   request, so abandoning it here would strand [pauseForAudioFocus]'s
-     *   recovery and a brief interruption would never resume.
-     */
-    private fun pauseInternal(focusInitiated: Boolean, zeroVolumeInitiated: Boolean = false) {
-        if (!zeroVolumeInitiated) {
-            zeroVolumePlaybackObserver.onManualAction()
-        }
-        // A deliberate pause supersedes a focus-induced one, so a later
-        // AUDIOFOCUS_GAIN must not resurrect playback the user stopped.
-        if (!focusInitiated) focusPauseAwaitingRecovery = false
+    fun pause() {
         val selectedMediaId = _state.value.current?.mediaIdKey()
         pausedResolutionMediaId = selectedMediaId?.takeIf { mediaId ->
             resolvingMediaIds[mediaId] == playRequestGeneration.get()
@@ -3423,117 +3393,53 @@ class MusicPlayer @Inject constructor(
         onMain {
             exclusiveUsbOutput.setPaused(true)
             if (isCasting) castPlayback?.pause()
-            // Set for the duration of the player pause so the
-            // onPlayWhenReadyChanged listener sees it no matter which thread
-            // this ran on, and clear it before the state bookkeeping below.
-            pausingForAudioFocus = focusInitiated
-            try {
-                // Pauses the incoming AutoMix deck too (it is not the active
-                // player until the blend's hand-over point).
-                runCatching { autoMixCoordinator.get().setTransportPaused(true) }
-                outgoingPlayer?.pause()
-                if (playerDelegate.isInitialized()) player.pause()
-            } finally {
-                pausingForAudioFocus = false
-            }
+            if (playerDelegate.isInitialized()) player.pause()
+            customOutputFocus.abandon()
+            syncFocusTransport()
             _state.update { it.copy(isPlaying = false, isBuffering = false) }
             checkpointPodcastProgress()
             persistPlaybackSession()
         }
     }
 
-    /**
-     * Asks the platform for media audio focus. Best-effort: a refusal is logged,
-     * not fatal â€” the user explicitly asked for playback and the system still
-     * mixes the stream out; [AudioFocusPolicy] keeps the decision consistent.
-     */
-    private fun requestMediaAudioFocus() {
-        if (isCasting) return
-        val manager = audioManager ?: return
-        val attributes = audioFocusAttributes ?: return
-        val result = synchronized(audioFocusLock) {
-            val request = audioFocusRequest
-                ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(attributes)
-                    .setOnAudioFocusChangeListener(audioFocusChangeListener)
-                    .setWillPauseWhenDucked(false)
-                    .build()
-                    .also { audioFocusRequest = it }
-            runCatching { manager.requestAudioFocus(request) }
-                .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-        }
-        if (result != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-            android.util.Log.w("MusicPlayer", "Audio focus request refused ($result)")
+    internal fun syncFocusTransport() {
+        if (!playerDelegate.isInitialized()) return
+        val paused = !player.playWhenReady || isPlaybackFocusSuppressed
+        exclusiveUsbOutput.setPaused(paused)
+        outgoingPlayer?.playWhenReady = !paused && player.isPlaying
+        autoMixCoordinator.get().setTransportPaused(paused)
+    }
+
+    internal fun setFocusVolumeMultiplier(multiplier: Float) {
+        focusVolumeMultiplier = multiplier
+        val primary = activePlayer
+        synchronized(playerToSink) { playerToSink.toMap() }.forEach { (deck, sink) ->
+            val inherited = if (deck === primary && !customAudioFocusEnabled) 1f else multiplier
+            (deck as? ExoPlayer)?.createMessage { _, _ ->
+                sink.setInheritedFocusVolumeMultiplier(inherited)
+            }?.send()
         }
     }
 
-    private fun abandonMediaAudioFocus() {
-        val manager = audioManager ?: return
-        synchronized(audioFocusLock) {
-            runCatching {
-                audioFocusRequest?.let { request -> manager.abandonAudioFocusRequest(request) }
+    internal fun abandonCustomOutputFocus() = customOutputFocus.abandon()
+
+    internal fun updateAudioFocusMode() {
+        val live = activePlayer ?: return
+        val custom = customAudioFocusEnabled
+        if (customAudioFocusMode == custom) return
+        customAudioFocusMode = custom
+        val generation = ++audioFocusModeGeneration
+        switchingAudioFocusMode = true
+        if (!custom) customOutputFocus.abandon()
+        setAudioFocusOwner(null, live)
+        live.createMessage { _, _ ->
+            onMain {
+                if (generation != audioFocusModeGeneration) return@onMain
+                switchingAudioFocusMode = false
+                if (custom) customOutputFocus.onPlaybackIntent(live.playWhenReady)
+                syncFocusTransport()
             }
-        }
-    }
-
-    private fun handleAudioFocusChange(focusChange: Int) {
-        val action = AudioFocusPolicy.actionFor(focusChange)
-        android.util.Log.i("MusicPlayer", "Audio focus change: $focusChange -> $action")
-        onMain {
-            when (action) {
-                AudioFocusAction.Restore -> restoreAfterAudioFocus()
-                AudioFocusAction.PausePermanently -> pauseForAudioFocus(autoRestore = false)
-                AudioFocusAction.PauseTransiently -> pauseForAudioFocus(autoRestore = true)
-                AudioFocusAction.Duck -> setDucked(true)
-                AudioFocusAction.KeepPlaying -> Unit
-            }
-        }
-    }
-
-    /**
-     * Pauses for a focus loss as a real (recoverable) pause: playWhenReady goes
-     * false, the clock and the pause icon agree, and the play button works.
-     * Transient losses remember the intent so AUDIOFOCUS_GAIN restores playback.
-     */
-    private fun pauseForAudioFocus(autoRestore: Boolean) {
-        if (isCasting) return
-        val playing = _state.value.isPlaying ||
-            (playerDelegate.isInitialized() && player.playWhenReady)
-        // A permanent loss must also clear any intent left by an earlier
-        // transient one, so this assignment is unconditional.
-        focusPauseAwaitingRecovery = autoRestore && playing
-        if (playing) pauseInternal(focusInitiated = true)
-    }
-
-    private fun restoreAfterAudioFocus() {
-        unduckedVolume?.let { level ->
-            unduckedVolume = null
-            if (playerDelegate.isInitialized()) runCatching { player.volume = level }
-        }
-        if (!focusPauseAwaitingRecovery) return
-        focusPauseAwaitingRecovery = false
-        // The user paused by hand during the interruption: respect it.
-        if (_state.value.isPlaying) return
-        if (playerDelegate.isInitialized() && player.playWhenReady) return
-        android.util.Log.i("MusicPlayer", "Audio focus regained â€” resuming interrupted playback")
-        resume()
-    }
-
-    /** Keeps playing at a reduced level while the holder asked for a duck. */
-    private fun setDucked(ducked: Boolean) {
-        if (isCasting || !playerDelegate.isInitialized()) return
-        if (ducked) {
-            if (unduckedVolume != null) return
-            val current = runCatching { player.volume }.getOrDefault(appVolume)
-            val duckTarget = (AudioFocusPolicy.DUCK_VOLUME * appVolume).coerceIn(0f, 1f)
-            if (current <= duckTarget) return
-            unduckedVolume = current
-            runCatching { player.volume = duckTarget }
-        } else {
-            val level = unduckedVolume ?: appVolume
-            unduckedVolume = null
-            runCatching { player.volume = level }
-        }
+        }.send()
     }
 
     fun setAppVolume(volume: Float) = onMain {
@@ -3548,8 +3454,8 @@ class MusicPlayer @Inject constructor(
         }
         appVolume = clamped
         _state.update { it.copy(appVolume = clamped) }
-        if (playerDelegate.isInitialized() && unduckedVolume == null) {
-            runCatching { player.volume = clamped }
+        if (playerDelegate.isInitialized()) {
+            runCatching { setPlayerVolume(player, clamped) }
         }
         runCatching { nativeAudioEngine.get().setOutputVolume(if (bitPerfectEnabled) 1f else clamped) }
         runCatching { autoMixCoordinator.get().setBaseVolume(clamped) }
@@ -3587,7 +3493,7 @@ class MusicPlayer @Inject constructor(
             player.playbackState != Player.STATE_ENDED &&
             player.playerError == null &&
             _state.value.error == null &&
-            (player.isPlaying || player.playWhenReady)
+            (player.isPlaying || (player.playWhenReady && !isPlaybackFocusSuppressed))
         val playing = (_state.value.isPlaying && _state.value.error == null) ||
             isPlayerActive ||
             holdingUsb
@@ -3619,7 +3525,6 @@ class MusicPlayer @Inject constructor(
         return _state.value.positionMs
     }
     fun seekTo(positionMs: Long) = onMain {
-        zeroVolumePlaybackObserver.onManualAction()
         if (isCasting) {
             castPlayback?.seek(positionMs.coerceAtLeast(0))
             return@onMain
@@ -3854,7 +3759,6 @@ class MusicPlayer @Inject constructor(
         }
     }
     fun previous() = onMain {
-        zeroVolumePlaybackObserver.onManualAction()
         if (isCasting) {
             if (_state.value.positionMs > 5_000) seekTo(0)
             else seekToQueueItem(previousQueueIndex(_state.value))
@@ -3917,7 +3821,6 @@ class MusicPlayer @Inject constructor(
     }
 
     fun next() = onMain {
-        zeroVolumePlaybackObserver.onManualAction()
         if (isCasting) {
             seekToQueueItem(nextQueueIndex(_state.value))
             return@onMain
@@ -4276,7 +4179,6 @@ class MusicPlayer @Inject constructor(
      *   time the app opens.
      */
     fun stopAndClear(clearSession: Boolean = true) = onMain {
-        zeroVolumePlaybackObserver.onManualAction()
         // Captured before the player is torn down: afterwards it reports 0.
         val stoppedAtMs = runCatching {
             if (playerDelegate.isInitialized() && player.mediaItemCount > 0) player.currentPosition else null
@@ -4294,10 +4196,8 @@ class MusicPlayer @Inject constructor(
         sleepTimerStep = 0
         // Save the podcast resume position before the queue is torn down.
         checkpointPodcastProgress()
-        // stop() keeps playWhenReady unchanged, so no listener callback would
-        // ever abandon the focus we still hold — do it explicitly, or every
-        // other media app keeps ducking to a stopped player.
-        abandonMediaAudioFocus()
+        customOutputFocus.abandon()
+        player.pause()
         player.stop()
         player.clearMediaItems()
         // Release the USB DAC and re-attach snd-usb-audio so other apps can use it immediately.
@@ -4607,7 +4507,7 @@ class MusicPlayer @Inject constructor(
     private fun isCurrentTrackStarting(): Boolean {
         if (isCasting) return false
         val live = player
-        return live.playWhenReady && !live.isPlaying &&
+        return !isPlaybackFocusSuppressed && live.playWhenReady && !live.isPlaying &&
             live.playbackState != Player.STATE_ENDED && live.mediaItemCount > 0
     }
 
@@ -5423,9 +5323,9 @@ class MusicPlayer @Inject constructor(
      */
     @MainThread
     private fun handleNaturalTrackEnd() {
-        if (isCasting) return
+        if (isCasting || isPlaybackFocusSuppressed) return
         if (!playerDelegate.isInitialized()) return
-        if (player.mediaItemCount == 0) return
+        if (player.mediaItemCount == 0 || !player.playWhenReady) return
         // An explicit user action or error-recovery path already owns the
         // next transition â€” never steal it. This keeps manual next(),
         // queue-taps and unavailable-skips authoritative.
@@ -5591,6 +5491,7 @@ class MusicPlayer @Inject constructor(
             snapshot.isPlaying &&
             snapshot.error == null &&
             player.playWhenReady &&
+            !isPlaybackFocusSuppressed &&
             playRequest?.isActive != true &&
             unavailableSkipJob?.isActive != true &&
             outgoingPlayer == null &&
@@ -5670,7 +5571,7 @@ class MusicPlayer @Inject constructor(
      */
     @MainThread
     private fun recoverSilentAdvance(index: Int, mediaId: String) {
-        if (isCasting) return
+        if (isCasting || isPlaybackFocusSuppressed) return
         if (!playerDelegate.isInitialized() || index !in 0 until player.mediaItemCount) return
         if (!isCurrentMediaMatch(player, _state.value.current) || !_state.value.isPlaying || _state.value.error != null) return
         if (player.isLoading) {
@@ -8071,11 +7972,11 @@ class MusicPlayer @Inject constructor(
                     val prevVolume = runCatching { player.volume }.getOrDefault(1f)
                     // The output reopens for the new stream; a ramp makes that a dip, not a click.
                     for (i in HOT_SWAP_INPLACE_FADE_STEPS - 1 downTo 0) {
-                        player.volume = prevVolume * i / HOT_SWAP_INPLACE_FADE_STEPS
+                        setPlayerVolume(player, prevVolume * i / HOT_SWAP_INPLACE_FADE_STEPS)
                         delay(HOT_SWAP_INPLACE_FADE_STEP_MS)
                     }
                     if (generation != playRequestGeneration.get() || player.currentMediaItemIndex != currentIndex) {
-                        player.volume = prevVolume
+                        setPlayerVolume(player, prevVolume)
                         switchOutcome = "aborted"
                         return@withContext
                     }
@@ -8095,11 +7996,11 @@ class MusicPlayer @Inject constructor(
                         delay(30L)
                         for (i in 1..HOT_SWAP_INPLACE_FADE_STEPS) {
                             if (generation != playRequestGeneration.get()) break
-                            runCatching { player.volume = prevVolume * i / HOT_SWAP_INPLACE_FADE_STEPS }
+                            runCatching { setPlayerVolume(player, prevVolume * i / HOT_SWAP_INPLACE_FADE_STEPS) }
                             delay(HOT_SWAP_INPLACE_FADE_STEP_MS)
                         }
                         if (generation == playRequestGeneration.get()) {
-                            runCatching { player.volume = prevVolume }
+                            runCatching { setPlayerVolume(player, prevVolume) }
                         }
                     }
 
@@ -8393,7 +8294,7 @@ class MusicPlayer @Inject constructor(
         val alignStartedAtMs = SystemClock.elapsedRealtime()
         val rounds = StringBuilder()
         try {
-            standby.volume = 0f
+            setPlayerVolume(standby, 0f)
             standby.setAudioAttributes(live.audioAttributes, false)
             standby.playbackParameters = live.playbackParameters
             standby.setSeekParameters(SeekParameters.EXACT)
@@ -8527,7 +8428,9 @@ class MusicPlayer @Inject constructor(
             standby.repeatMode = live.repeatMode
 
             live.removeListener(listener)
+            outgoingPlayer = live
             activePlayer = standby
+            setAudioFocusOwner(live, standby)
             musicHapticsController.bindToPlayer(standby)
             musicHapticsController.onAudioSessionIdChanged(standby.audioSessionId)
             standby.addListener(listener)
@@ -8552,13 +8455,14 @@ class MusicPlayer @Inject constructor(
                     // Linear gains: both sides carry the same audio, so they sum to constant level.
                     for (step in 1..HOT_SWAP_FADE_STEPS) {
                         val progress = step.toFloat() / HOT_SWAP_FADE_STEPS
-                        standby.volume = targetVolume * progress
-                        live.volume = targetVolume * (1f - progress)
+                        setPlayerVolume(standby, targetVolume * progress)
+                        setPlayerVolume(live, targetVolume * (1f - progress))
                         delay(HOT_SWAP_FADE_STEP_MS)
                     }
                 } finally {
-                    if (player === standby) standby.volume = appVolume
+                    if (player === standby) setPlayerVolume(standby, appVolume)
                     standby.setSeekParameters(SeekParameters.EXACT)
+                    if (outgoingPlayer === live) outgoingPlayer = null
                     live.stop()
                     live.clearMediaItems()
                     hotSwapActive = false
@@ -9188,11 +9092,12 @@ class MusicPlayer @Inject constructor(
             return
         }
         if (exclusiveUsbOutput.isActive()) {
-            exclusiveUsbOutput.setPaused(!player.playWhenReady)
+            exclusiveUsbOutput.setPaused(!player.playWhenReady || isPlaybackFocusSuppressed)
         }
         val sameTrack = current?.let { it.title == previous.current?.title && it.artist == previous.current?.artist } == true ||
             (current?.videoId != null && current.videoId == previous.current?.videoId)
-        val rawBuffering = player.playWhenReady && (
+        val focusAllowsPlayback = !isPlaybackFocusSuppressed
+        val rawBuffering = focusAllowsPlayback && player.playWhenReady && (
             player.playbackState == Player.STATE_BUFFERING ||
                 (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0)
             )
@@ -9201,9 +9106,9 @@ class MusicPlayer @Inject constructor(
         // blocked in runBlocking) and refresh() would downgrade the state â€”
         // releasing the service wake lock mid-resolve so a locked
         // screen stalls until unlock. Preserve the intended playing state.
-        val rawPlaying = player.isPlaying
-        val isBuffering = player.playWhenReady && (rawBuffering || (selectionIsResolving && previous.isBuffering))
-        val isPlayingState = rawPlaying || (player.playWhenReady && selectionIsResolving && previous.isPlaying)
+        val rawPlaying = focusAllowsPlayback && player.isPlaying
+        val isBuffering = focusAllowsPlayback && player.playWhenReady && (rawBuffering || (selectionIsResolving && previous.isBuffering))
+        val isPlayingState = rawPlaying || (focusAllowsPlayback && player.playWhenReady && selectionIsResolving && previous.isPlaying)
         // Never zero out a known duration when ExoPlayer briefly reports
         // TIME_UNSET (buffering / container not parsed yet): that reset froze
         // the bar at 0:00 and disabled seeking until the next event.

@@ -3,7 +3,6 @@ package com.lastwave.app.playback
 import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -147,6 +146,41 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
 
+    /** Keep requested gain and Media3's focus attenuation separate on the renderer thread. */
+    @MainThread
+internal fun MusicPlayer.setPlayerVolume(deck: ExoPlayer, volume: Float) {
+        val requested = volume.coerceIn(0f, 1f)
+        if (deck.volume == requested) return
+        val sink = playerToSink[deck]
+        if (sink != null) {
+            deck.createMessage { _, _ -> sink.beginRequestedPlayerVolume() }.send()
+        }
+        deck.volume = requested
+        if (sink != null) {
+            deck.createMessage { _, _ -> sink.endRequestedPlayerVolume(requested) }.send()
+        }
+    }
+
+    @MainThread
+internal fun MusicPlayer.setAudioFocusOwner(outgoing: ExoPlayer?, incoming: ExoPlayer) {
+        outgoing?.takeUnless { it === incoming }?.let { previous ->
+            previous.setHandleAudioBecomingNoisy(false)
+            playerToSink[previous]?.let { sink ->
+                previous.createMessage { _, _ -> sink.setFocusOwner(false) }.send()
+            }
+            previous.setAudioAttributes(previous.audioAttributes, false)
+        }
+        playerToSink[incoming]?.let { sink ->
+            val ownsFocus = !customAudioFocusEnabled
+            incoming.createMessage { _, _ ->
+                sink.setInheritedFocusVolumeMultiplier(if (ownsFocus) 1f else focusVolumeMultiplier)
+                sink.setFocusOwner(ownsFocus)
+            }.send()
+        }
+        incoming.setAudioAttributes(incoming.audioAttributes, !customAudioFocusEnabled)
+        incoming.setHandleAudioBecomingNoisy(true)
+    }
+
     /**
      * Ends any transition now. Every interruption (seek, skip, queue edit,
      * speed, Cast, error, release) calls this, so it is also the one place an
@@ -178,7 +212,7 @@ internal fun MusicPlayer.cancelCrossfade(endAutoMix: Boolean = true) {
             standbyQueue = emptyList()
             standbyIndex = C.INDEX_UNSET
         }
-        player.volume = appVolume
+        setPlayerVolume(player, appVolume)
     }
 
     /**
@@ -216,7 +250,7 @@ internal fun MusicPlayer.armCrossfadeStandby(nextIndex: Int, nextItem: MediaItem
         val standby = standbyOrCreate()
         standbyQueue = (0 until player.mediaItemCount).map(player::getMediaItemAt)
         standbyIndex = nextIndex
-        standby.volume = 0f
+        setPlayerVolume(standby, 0f)
         standby.setAudioAttributes(player.audioAttributes, false)
         val isAlreadySet = standby.mediaItemCount == standbyQueue.size &&
             standby.currentMediaItemIndex == nextIndex &&
@@ -286,8 +320,8 @@ internal fun MusicPlayer.updateCrossfade(positionMs: Long): Boolean {
                 val inGain = (rawIn * trim).coerceIn(0f, 1f)
                 val outGain = (rawOut * trim).coerceIn(0f, 1f)
 
-                player.volume = inGain
-                outgoing.volume = outGain
+                setPlayerVolume(player, inGain * appVolume)
+                setPlayerVolume(outgoing, outGain * appVolume)
                 outgoing.playWhenReady = player.isPlaying
             }
             return false
@@ -447,10 +481,9 @@ internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
         standby.repeatMode = outgoing.repeatMode
         standby.playbackParameters = outgoing.playbackParameters
         overlapDurationMs = overlapMs
-        outgoing.volume = 1f
-        standby.volume = 0f
+        setPlayerVolume(outgoing, appVolume)
+        setPlayerVolume(standby, 0f)
         outgoing.removeListener(listener)
-        outgoing.setAudioAttributes(outgoing.audioAttributes, false)
         outgoing.repeatMode = Player.REPEAT_MODE_OFF
         outgoing.shuffleModeEnabled = false
         if (outgoing.currentMediaItemIndex != C.INDEX_UNSET && outgoing.mediaItemCount > outgoing.currentMediaItemIndex + 1) {
@@ -463,10 +496,7 @@ internal fun MusicPlayer.handOffCrossfade(standby: ExoPlayer, overlapMs: Long) {
         musicHapticsController.bindToPlayer(standby)
         musicHapticsController.onAudioSessionIdChanged(standby.audioSessionId)
         standby.addListener(listener)
-        // Keep handleAudioFocus = false: LastWave manages audio focus manually via requestMediaAudioFocus().
-        // Setting true here activates ExoPlayer's internal AudioFocusManager which steals focus, causing Android
-        // to send AUDIOFOCUS_LOSS (-1) to LastWave's own focus listener, immediately pausing playback.
-        standby.setAudioAttributes(standby.audioAttributes, false)
+        setAudioFocusOwner(outgoing, standby)
         // Hand-off never starts the next song behind a pause.
         if (outgoing.playWhenReady) standby.play()
         // The standby is now the live player; the outgoing one is the next

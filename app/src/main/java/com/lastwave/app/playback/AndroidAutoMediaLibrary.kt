@@ -132,13 +132,18 @@ class AndroidAutoMediaLibrary @Inject constructor(
         return (matchingPlaylists + trackItems).take(MAX_SEARCH_RESULTS)
     }
 
-    suspend fun playMediaId(mediaId: String, player: MusicPlayer): Boolean = when {
-        mediaId == QUEUE_ID -> player.state.value.current?.let { player.resume(); true } ?: false
-        mediaId == DOWNLOADS_ID -> playDownloads(player)
+    suspend fun playMediaId(mediaId: String, player: MusicPlayer, playWhenReady: Boolean = true): Boolean = when {
+        mediaId == QUEUE_ID -> player.state.value.current?.let {
+            val state = player.state.value
+            if (playWhenReady) player.resume()
+            else player.playFromLibrary(state.queue.ifEmpty { listOf(it) }, state.currentIndex.coerceAtLeast(0), state.positionMs, state.sourceLabel, false)
+            true
+        } ?: false
+        mediaId == DOWNLOADS_ID -> playDownloads(player, playWhenReady)
         mediaId.startsWith(QUEUE_TRACK_PREFIX) -> {
             val index = mediaId.removePrefix(QUEUE_TRACK_PREFIX).toIntOrNull()
             if (index != null && index in player.state.value.queue.indices) {
-                player.seekToQueueItem(index)
+                player.playFromLibrary(player.state.value.queue, index, sourceLabel = player.state.value.sourceLabel, playWhenReady = playWhenReady)
                 true
             } else {
                 false
@@ -146,25 +151,25 @@ class AndroidAutoMediaLibrary @Inject constructor(
         }
         mediaId.startsWith(PLAYLIST_TRACK_PREFIX) -> {
             val parts = mediaId.removePrefix(PLAYLIST_TRACK_PREFIX).split(':', limit = 2)
-            playPlaylist(parts.getOrNull(0)?.toLongOrNull(), parts.getOrNull(1)?.toIntOrNull(), player)
+            playPlaylist(parts.getOrNull(0)?.toLongOrNull(), parts.getOrNull(1)?.toIntOrNull(), player, playWhenReady)
         }
         mediaId.startsWith(PLAYLIST_PREFIX) ->
-            playPlaylist(mediaId.removePrefix(PLAYLIST_PREFIX).toLongOrNull(), 0, player)
+            playPlaylist(mediaId.removePrefix(PLAYLIST_PREFIX).toLongOrNull(), 0, player, playWhenReady)
         mediaId.startsWith(DOWNLOAD_PREFIX) -> {
             val track = mediaId.removePrefix(DOWNLOAD_PREFIX).toLongOrNull()
                 ?.let { downloadedTrackDao.findById(it) }
                 ?.toPlayableTrack()
-            track?.let { player.play(it, "Downloads"); true } ?: false
+            track?.let { player.playFromLibrary(listOf(it), sourceLabel = "Downloads", playWhenReady = playWhenReady); true } ?: false
         }
-        mediaId.startsWith(SEARCH_PREFIX) -> playCachedSearch(mediaId, player)
+        mediaId.startsWith(SEARCH_PREFIX) -> playCachedSearch(mediaId, player, playWhenReady)
         mediaId.startsWith(PODCAST_EPISODE_PREFIX) -> {
             val parts = mediaId.removePrefix(PODCAST_EPISODE_PREFIX).split(':', limit = 2)
-            playPodcastEpisode(parts.getOrNull(1), parts.getOrNull(0)?.toIntOrNull(), player)
+            playPodcastEpisode(parts.getOrNull(1), parts.getOrNull(0)?.toIntOrNull(), player, playWhenReady)
         }
         else -> false
     }
 
-    suspend fun playSearch(query: String, player: MusicPlayer): Boolean {
+    suspend fun playSearch(query: String, player: MusicPlayer, playWhenReady: Boolean = true): Boolean {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) return false
 
@@ -176,12 +181,12 @@ class AndroidAutoMediaLibrary @Inject constructor(
         }.getOrNull()
 
         if (matchingPlaylist != null) {
-            return playPlaylist(matchingPlaylist.id, 0, player)
+            return playPlaylist(matchingPlaylist.id, 0, player, playWhenReady)
         }
 
         val tracks = searchTracks(cleanQuery)
         if (tracks.isEmpty()) return false
-        player.playQueue(tracks, sourceLabel = "Voice search: $cleanQuery")
+        player.playFromLibrary(tracks, sourceLabel = "Voice search: $cleanQuery", playWhenReady = playWhenReady)
         return true
     }
 
@@ -189,16 +194,15 @@ class AndroidAutoMediaLibrary @Inject constructor(
      * Voice request without a title ("play music on LastWave"): resume the
      * loaded queue, else the newest playlist that has tracks, else downloads.
      */
-    suspend fun playAnything(player: MusicPlayer): Boolean {
+    suspend fun playAnything(player: MusicPlayer, playWhenReady: Boolean = true): Boolean {
         if (player.state.value.current != null) {
-            player.resume()
-            return true
+            return playMediaId(QUEUE_ID, player, playWhenReady)
         }
         val playlists = runCatching { getMergedPlaylists() }.getOrDefault(emptyList())
         for (playlist in playlists.take(5)) {
-            if (runCatching { playPlaylist(playlist.id, 0, player) }.getOrDefault(false)) return true
+            if (runCatching { playPlaylist(playlist.id, 0, player, playWhenReady) }.getOrDefault(false)) return true
         }
-        return runCatching { playDownloads(player) }.getOrDefault(false)
+        return runCatching { playDownloads(player, playWhenReady) }.getOrDefault(false)
     }
 
     private suspend fun getMergedPlaylists(): List<SavedPlaylist> {
@@ -248,45 +252,36 @@ class AndroidAutoMediaLibrary @Inject constructor(
         } else null,
     )
 
-    private suspend fun playPlaylist(id: Long?, index: Int?, player: MusicPlayer): Boolean {
+    private suspend fun playPlaylist(id: Long?, index: Int?, player: MusicPlayer, playWhenReady: Boolean): Boolean {
         val playlist = id?.let { resolvePlaylistWithTracks(it) } ?: return false
         val tracks = playlist.tracks.map { it.toPlayableTrack() }
         if (tracks.isEmpty()) return false
-        player.playQueue(
-            tracks = tracks,
-            startIndex = index?.coerceIn(tracks.indices) ?: 0,
-            sourceLabel = playlist.title,
-        )
+        player.playFromLibrary(tracks, index?.coerceIn(tracks.indices) ?: 0, sourceLabel = playlist.title, playWhenReady = playWhenReady)
         return true
     }
 
     /** Plays the episode and keeps the rest of the show as the queue, resuming where it was left. */
-    private suspend fun playPodcastEpisode(showId: String?, index: Int?, player: MusicPlayer): Boolean {
+    private suspend fun playPodcastEpisode(showId: String?, index: Int?, player: MusicPlayer, playWhenReady: Boolean): Boolean {
         val page = showId?.let { podcastRepository.show(it) } ?: return false
         val episode = index?.let { page.episodes.getOrNull(it) } ?: return false
-        player.playPodcastQueue(
-            tracks = page.episodes.map { it.toPlayableTrack() },
-            startIndex = index,
-            startPositionMs = podcastRepository.resumePositionMs(episode),
-            sourceLabel = page.show.title,
-        )
+        player.playFromLibrary(page.episodes.map { it.toPlayableTrack() }, index, podcastRepository.resumePositionMs(episode), page.show.title, playWhenReady)
         return true
     }
 
-    private suspend fun playDownloads(player: MusicPlayer): Boolean {
+    private suspend fun playDownloads(player: MusicPlayer, playWhenReady: Boolean): Boolean {
         val tracks = downloadedTrackDao.getAllList().map { it.toPlayableTrack() }
         if (tracks.isEmpty()) return false
-        player.playQueue(tracks, sourceLabel = "Downloads")
+        player.playFromLibrary(tracks, sourceLabel = "Downloads", playWhenReady = playWhenReady)
         return true
     }
 
-    private fun playCachedSearch(mediaId: String, player: MusicPlayer): Boolean {
+    private fun playCachedSearch(mediaId: String, player: MusicPlayer, playWhenReady: Boolean): Boolean {
         val parts = mediaId.removePrefix(SEARCH_PREFIX).split(':', limit = 2)
         val token = parts.getOrNull(0) ?: return false
         val index = parts.getOrNull(1)?.toIntOrNull() ?: return false
         val tracks = synchronized(searchQueues) { searchQueues[token] } ?: return false
         if (index !in tracks.indices) return false
-        player.playQueue(tracks, startIndex = index, sourceLabel = "Android Auto Search")
+        player.playFromLibrary(tracks, index, sourceLabel = "Android Auto Search", playWhenReady = playWhenReady)
         return true
     }
 

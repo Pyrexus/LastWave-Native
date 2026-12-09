@@ -101,6 +101,7 @@ class ExclusiveUsbOutput @Inject constructor(
     @Volatile private var writingInProgress = false
     @Volatile private var paused = false
     private var pendingVolume = 1f
+    private var focusVolumeMultiplier = 1f
     private var featureVolume: UacFeatureVolume? = null
     private var clockRechecked = false
     private var volumeReceiverRegistered = false
@@ -209,8 +210,8 @@ class ExclusiveUsbOutput @Inject constructor(
     fun isForceSoftwareVolume(): Boolean = forceSoftwareVolume
 
     /**
-     * When true, never attenuate PCM in software (softwareGain() == 1.0f) and do not
-     * touch DAC hardware volume; the user controls volume on the DAC itself.
+     * Leaves the listening level to the DAC controls. Media3 attenuation still
+     * applies so fixed output cannot bypass audio-focus ducking.
      */
     fun setFixedBitPerfectVolume(value: Boolean) {
         synchronized(stateLock) {
@@ -218,7 +219,7 @@ class ExclusiveUsbOutput @Inject constructor(
             fixedBitPerfectVolume = value
             if (value) {
                 hardwareVolume = false
-                softwareGainValue = 1f
+                applyVolumeLocked()
             } else if (active) {
                 lastAppliedListening = Float.NaN
                 applyVolumeLocked()
@@ -246,7 +247,7 @@ class ExclusiveUsbOutput @Inject constructor(
      * PCM software gain for exclusive output: the Media3 volume, times the
      * curved STREAM_MUSIC level when no Feature Unit carries it.
      */
-    fun softwareGain(): Float = if (isDsdStream || fixedBitPerfectVolume) 1f else if (!active) 1f else softwareGainValue
+    fun softwareGain(): Float = if (isDsdStream || !active) 1f else softwareGainValue
 
     fun currentRateHz(): Int = if (active) configuredRateHz else 0
 
@@ -537,6 +538,13 @@ class ExclusiveUsbOutput @Inject constructor(
         synchronized(configLock) {
             wanted = false
             teardownLocked(closeDevice = true)
+        }
+    }
+
+    fun setFocusVolumeMultiplier(multiplier: Float) {
+        synchronized(stateLock) {
+            focusVolumeMultiplier = multiplier.coerceIn(0f, 1f)
+            applyVolumeLocked()
         }
     }
 
@@ -1092,7 +1100,7 @@ class ExclusiveUsbOutput @Inject constructor(
     private fun applyVolumeLocked() {
         if (fixedBitPerfectVolume) {
             hardwareVolume = false
-            softwareGainValue = 1f
+            softwareGainValue = focusVolumeMultiplier
             return
         }
         val listening = listeningGain.coerceIn(0f, 1f)
@@ -1188,7 +1196,7 @@ class ExclusiveUsbOutput @Inject constructor(
     /** Writer thread only: applies the current software gain, then hands the chunk to USB. */
     private fun writeScaled(target: UsbAudioStream, chunk: QueuedPcm) {
         val rawBytes = chunk.raw
-        if ((isDsdStream || fixedBitPerfectVolume) && rawBytes != null) {
+        if (isDsdStream && rawBytes != null) {
             target.writeRaw(rawBytes, chunk.encoding)
             return
         }

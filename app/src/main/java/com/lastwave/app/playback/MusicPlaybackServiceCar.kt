@@ -1,82 +1,20 @@
 package com.lastwave.app.playback
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
-import android.content.pm.ServiceInfo
-import android.os.PowerManager
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
-import android.media.session.MediaController
-import android.media.session.MediaSession
 import android.media.session.PlaybackState as PlatformPlaybackState
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.provider.MediaStore
-import android.support.v4.media.MediaBrowserCompat
-import android.support.v4.media.MediaDescriptionCompat
-import android.support.v4.media.MediaMetadataCompat
-import android.support.v4.media.RatingCompat
-import android.support.v4.media.session.MediaSessionCompat
-import android.support.v4.media.session.PlaybackStateCompat
-import android.view.KeyEvent
-import android.view.View
-import android.widget.RemoteViews
-import androidx.compose.ui.graphics.toArgb
-import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.drawable.toBitmap
-import androidx.media.MediaBrowserServiceCompat
-import androidx.media.VolumeProviderCompat
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import com.lastwave.app.MainShellActivity
-import com.lastwave.app.R
-import com.lastwave.app.data.local.ScrobblerPreferences
-import com.lastwave.app.data.local.ScrobblerSettings
-import com.lastwave.app.data.playlist.LIKED_SONGS_MODE
-import com.lastwave.app.data.playlist.PlaylistRepository
-import com.lastwave.app.data.playlist.SavedPlaylist
-import com.lastwave.app.data.playlist.TrackLikeController
-import com.lastwave.app.data.repository.ScrobbleRepository
-import com.lastwave.app.data.repository.ThemeRepository
-import com.lastwave.app.playback.resolve.MetadataLog
 
-import com.lastwave.app.widget.ActiveMediaSessionHolder
-import com.lastwave.app.widget.WidgetUpdater
-import com.lastwave.app.widget.wave.WavePlaylistShortcut
-import com.lastwave.app.widget.wave.WaveWidgetActions
-import com.lastwave.app.widget.wave.WaveWidgetActionReceiver
-import com.lastwave.app.widget.wave.WaveWidgetUpdater
-import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import javax.inject.Inject
-import kotlin.math.abs
 
 
 import android.app.Service
@@ -128,7 +66,7 @@ internal fun MusicPlaybackService.setOriginOsLoopMode(loopMode: Int) {
     }
 
 internal fun MusicPlaybackService.notifyChildrenChangedSafely(parentId: String) {
-        runCatching { notifyChildrenChanged(parentId) }
+        runCatching { mediaSession?.notifyChildrenChanged(parentId, Int.MAX_VALUE, null) }
     }
 
 
@@ -184,13 +122,13 @@ internal fun MusicPlaybackService.publishOriginOsLyrics(state: MusicPlayerState)
                 // Never setExtras with an empty bundle: that wipes what the card has.
                 if (value == null) return@collectLatest
                 val extras = OriginOsMusicCard.lyricsExtras(mediaId, value)
-                runCatching { mediaSession?.setExtras(extras) }
+                runCatching { mediaSession?.setSessionExtras(extras) }
                 while (isActive) {
                     delay(OriginOsMusicCard.LYRICS_RESEND_INTERVAL_MS)
                     // Paused, nothing on the island moves: resend on resume
                     // instead of pushing the whole LRC over binder every 4 s.
                     musicPlayer.state.first { it.isPlaying }
-                    runCatching { mediaSession?.setExtras(extras) }
+                    runCatching { mediaSession?.setSessionExtras(extras) }
                 }
             }
         }
@@ -283,15 +221,9 @@ internal fun MusicPlaybackService.resolveCarSearchQuery(query: String?, extras: 
     }
 
 internal fun MusicPlaybackService.publishCarPlaybackError(message: String) {
-        systemStateSignature = ""
-        runCatching {
-            mediaSession?.setPlaybackState(
-                PlaybackStateCompat.Builder()
-                    .setState(PlaybackStateCompat.STATE_ERROR, musicPlayer.state.value.positionMs, 0f)
-                    .setErrorMessage(message)
-                    .build(),
-            )
-        }
+        mediaSession?.sendError(androidx.media3.session.SessionError(
+            androidx.media3.session.SessionError.ERROR_UNKNOWN, message, Bundle.EMPTY,
+        ))
     }
 
 internal fun MusicPlaybackService.publishCarBrowseState(state: MusicPlayerState) {
@@ -306,7 +238,7 @@ internal fun MusicPlaybackService.publishCarBrowseState(state: MusicPlayerState)
 
 internal fun MusicPlaybackService.notifyCarLibraryChanged(parentId: String) {
         runCatching {
-            notifyChildrenChanged(AndroidAutoMediaLibrary.ROOT_ID)
-            notifyChildrenChanged(parentId)
+            mediaSession?.notifyChildrenChanged(AndroidAutoMediaLibrary.ROOT_ID, Int.MAX_VALUE, null)
+            mediaSession?.notifyChildrenChanged(parentId, Int.MAX_VALUE, null)
         }
     }
