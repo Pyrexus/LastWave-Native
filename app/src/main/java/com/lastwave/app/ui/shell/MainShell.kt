@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.shell
 
+import androidx.compose.ui.res.stringResource
 import android.os.Build
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -165,6 +166,8 @@ import com.lastwave.app.ui.theme.LocalLiquidGlass
 import com.lastwave.app.ui.theme.LocalMd3NavBar
 import com.lastwave.app.ui.theme.LiquidGlassPreset
 import com.lastwave.app.ui.theme.liquidGlassChrome
+import com.lastwave.app.ui.theme.GlassEdge
+import com.lastwave.app.ui.theme.hideGlassEdgeRim
 import com.lastwave.app.ui.theme.liquidGlassContainerColor
 import com.lastwave.app.ui.theme.LayerBackdrop
 import com.lastwave.app.ui.theme.SquircleShape
@@ -211,9 +214,9 @@ class MainShellViewModel @Inject constructor(
 }
 
 private enum class MainTab(val labelRes: Int) {
-    FEED(com.lastwave.app.R.string.nav_feed),
-    STATS(com.lastwave.app.R.string.nav_stats),
-    PLAYLISTS(com.lastwave.app.R.string.nav_playlists),
+    FEED(R.string.nav_feed),
+    STATS(R.string.nav_stats),
+    PLAYLISTS(R.string.nav_playlists),
 }
 
 /** Shared with any screen hosted inside [MainShell] so their scrolling
@@ -258,8 +261,7 @@ fun MainShell(
     onOpenDiscover: () -> Unit,
     onOpenGenres: () -> Unit,
     onOpenListeningStats: () -> Unit = {},
-    onOpenFriends: () -> Unit,
-    onOpenFriendProfile: (username: String, displayName: String?, avatarUrl: String?) -> Unit = { _, _, _ -> },
+    onOpenWrapped: () -> Unit = {},
     onOpenFeedPlaylist: (String) -> Unit,
     onOpenPlaylist: (Long) -> Unit = {},
     onOpenGenerator: () -> Unit = {},
@@ -273,6 +275,8 @@ fun MainShell(
     isCurrent: () -> Boolean = { true },
     mainShellViewModel: MainShellViewModel = hiltViewModel(),
 ) {
+    val textContext = LocalContext.current
+
     val tabs = MainTab.entries
     val pagerState = rememberPagerState(pageCount = { tabs.size })
     val feedTapEvents = remember { kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
@@ -311,7 +315,7 @@ fun MainShell(
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             profileImageViewModel.savePickedImage(context, uri) {
-                android.widget.Toast.makeText(context, "Unable to read this image", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, textContext.getString(R.string.ui_unable_to_read_this_image), android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -353,7 +357,7 @@ fun MainShell(
             },
             title = {
                 Text(
-                    text = "Get better recommendations",
+                    text = textContext.getString(R.string.profile_get_better_recommendations),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                 )
@@ -361,7 +365,7 @@ fun MainShell(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(
-                        text = "Log in to YouTube Music, or create a free account, to get personalized songs and queues.",
+                        text = textContext.getString(R.string.youtube_login_personalization_sub),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -378,7 +382,7 @@ fun MainShell(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Don't show again",
+                            text = textContext.getString(R.string.profile_do_not_show_again),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     }
@@ -393,7 +397,7 @@ fun MainShell(
                     },
                     shapes = ButtonDefaults.shapes(),
                 ) {
-                    Text("Take me to YT Music login")
+                    Text(textContext.getString(R.string.profile_take_me_to_yt_music_login))
                 }
             },
             dismissButton = {
@@ -403,7 +407,7 @@ fun MainShell(
                         promptDismissedThisSession = true
                     },
                 ) {
-                    Text("OK, thanks")
+                    Text(textContext.getString(R.string.profile_ok_thanks))
                 }
             },
         )
@@ -475,8 +479,6 @@ fun MainShell(
                             onOpenPlaylist = onOpenPlaylist,
                             onOpenFeedPlaylist = onOpenFeedPlaylist,
                             onOpenGenerator = onOpenGenerator,
-                            onOpenFriends = onOpenFriends,
-                            onOpenFriendProfile = onOpenFriendProfile,
                             onOpenNewReleases = onOpenNewReleases,
                             onOpenDownloads = onOpenDownloads,
                             onOpenPodcasts = onOpenPodcasts,
@@ -490,7 +492,6 @@ fun MainShell(
                             onOpenDiscover = onOpenDiscover,
                             onOpenGenres = onOpenGenres,
                             onOpenListeningStats = onOpenListeningStats,
-                            onOpenFriends = onOpenFriends,
                             onOpenDownloads = onOpenDownloads,
                             avatarUrl = ytConnection.photoUrl.takeIf { ytConnection.isConnected },
                         )
@@ -571,7 +572,7 @@ fun MainShell(
             selectLiquidTab(index, refreshIfSelected = false)
         }
 
-        val tabLabels = tabs.map { androidx.compose.ui.res.stringResource(it.labelRes) }
+        val tabLabels = tabs.map { stringResource(it.labelRes) }
         val liquidItems = remember(tabs, tabLabels) {
             tabs.mapIndexed { idx, tab ->
                 LiquidNavigationItem(
@@ -656,12 +657,12 @@ fun MainShell(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Quick Actions",
+                        text = textContext.getString(R.string.common_quick_actions),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
                     IconButton(onClick = { showAccountMenu = false }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close")
+                        Icon(Icons.Rounded.Close, contentDescription = textContext.getString(R.string.common_close))
                     }
                 }
 
@@ -686,7 +687,7 @@ fun MainShell(
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Text(
-                                text = "Change profile picture",
+                                text = textContext.getString(R.string.profile_picture_change),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -701,13 +702,90 @@ fun MainShell(
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Text(
-                                text = "Reset",
+                                text = textContext.getString(R.string.common_reset),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (customProfileImage != null) {
                                     MaterialTheme.colorScheme.onSurface
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                                 },
+                            )
+                        }
+                    }
+                }
+
+                // Featured entry to native LastWave Wrapped 2026 story experience
+                Surface(
+                    onClick = {
+                        showAccountMenu = false
+                        onOpenWrapped()
+                    },
+                    shape = RoundedCornerShape(20.dp),
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFF07142B),
+                                        Color(0xFF103B8C),
+                                        Color(0xFF0E476B),
+                                    ),
+                                ),
+                            ),
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.wrapped_opening_ribbon),
+                            contentDescription = null,
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            alpha = 0.28f,
+                            modifier = Modifier.matchParentSize(),
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x2E67E8F9)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                androidx.compose.foundation.Image(
+                                    painter = androidx.compose.ui.res.painterResource(R.drawable.ic_lastwave_logo_mono),
+                                    contentDescription = null,
+                                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color(0xFF67E8F9)),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "Wrapped 2026",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFF1F5F9),
+                                )
+                                Text(
+                                    text = "Your year in music",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xCC67E8F9),
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                                contentDescription = null,
+                                tint = Color(0xFF67E8F9),
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                     }
@@ -743,8 +821,8 @@ fun MainShell(
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Settings", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text("App preferences and audio options", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(textContext.getString(R.string.settings), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(textContext.getString(R.string.profile_settings_sub), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -779,8 +857,8 @@ fun MainShell(
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Jam", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text("Listen together in real time", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(textContext.getString(R.string.menu_quick_jam), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(textContext.getString(R.string.jam_listen_together), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -815,8 +893,8 @@ fun MainShell(
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Listening stats", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text("Your top artists, tracks & recaps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(textContext.getString(R.string.common_listening_stats), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(textContext.getString(R.string.profile_top_artists_tracks_recaps), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -867,8 +945,8 @@ fun MainShell(
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("Cast", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            Text("Stream to TV or speaker", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(textContext.getString(R.string.menu_cast_short), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                            Text(textContext.getString(R.string.profile_stream_to_tv_or_speaker), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -915,7 +993,7 @@ private fun FloatingNavBar(
                         icon = { Icon(tab.icon(selected), contentDescription = null) },
                         label = {
                             Text(
-                                text = androidx.compose.ui.res.stringResource(tab.labelRes),
+                                text = stringResource(tab.labelRes),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -933,6 +1011,8 @@ private fun FloatingNavBar(
         Surface(
             modifier = modifier
                 .fillMaxWidth()
+                // Let the vertical glass rails extend into the screen above the dock.
+                .graphicsLayer { clip = false }
                 .then(
                     if (liquidGlass) {
                         // Zero-radius CornerBasedShape, NOT RectangleShape: the
@@ -945,6 +1025,13 @@ private fun FloatingNavBar(
                             backdrop,
                             interactionSource = dockInteraction,
                         )
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(
+                    if (liquidGlass) {
+                        Modifier.hideGlassEdgeRim(GlassEdge.Bottom, navContainerColor)
                     } else {
                         Modifier
                     }
@@ -1025,7 +1112,7 @@ private fun FloatingNavBar(
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = androidx.compose.ui.res.stringResource(tab.labelRes),
+                                text = stringResource(tab.labelRes),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = labelColor,
@@ -1100,7 +1187,7 @@ private fun FloatingNavBar(
                     tabs.forEachIndexed { index, tab ->
                         val onClick = { onSelect(index) }
                         FloatingNavItem(
-                            label = androidx.compose.ui.res.stringResource(tab.labelRes),
+                            label = stringResource(tab.labelRes),
                             icon = tab.icon(),
                             selected = selectedIndex == index,
                             onClick = onClick,
@@ -1140,7 +1227,7 @@ private fun FloatingNavPill(
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = tab.icon(),
-                contentDescription = androidx.compose.ui.res.stringResource(tab.labelRes),
+                contentDescription = stringResource(tab.labelRes),
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -1238,6 +1325,8 @@ private fun MainTab.icon(selected: Boolean = true): ImageVector = when (this) {
 private fun JoinSupportDialog(
     onDismiss: () -> Unit,
 ) {
+    val textContext = LocalContext.current
+
     val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1269,12 +1358,12 @@ private fun JoinSupportDialog(
                     }
                     Column {
                         Text(
-                            text = "Join Support",
+                            text = textContext.getString(R.string.profile_join_support),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "Connect with us",
+                            text = textContext.getString(R.string.profile_connect_with_us),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.SemiBold,
@@ -1287,7 +1376,7 @@ private fun JoinSupportDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close",
+                        contentDescription = textContext.getString(R.string.common_close),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1300,7 +1389,7 @@ private fun JoinSupportDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Get real-time assistance, report bugs, discover new releases, and connect directly with the developer community.",
+                    text = textContext.getString(R.string.set_community_support_sub),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1334,7 +1423,7 @@ private fun JoinSupportDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Material You Channel",
+                                    contentDescription = textContext.getString(R.string.profile_material_you_channel),
                                     tint = Color(0xFF24A1DE),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -1342,7 +1431,7 @@ private fun JoinSupportDialog(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Material You Apps",
+                                text = textContext.getString(R.string.profile_material_you_apps),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
@@ -1389,7 +1478,7 @@ private fun JoinSupportDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Send,
-                                    contentDescription = "Telegram Support",
+                                    contentDescription = textContext.getString(R.string.profile_telegram_support),
                                     tint = Color(0xFF24A1DE),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -1397,13 +1486,13 @@ private fun JoinSupportDialog(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ClashProjects Support",
+                                text = textContext.getString(R.string.profile_clashprojects_support),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "@clashprojects on Telegram",
+                                text = textContext.getString(R.string.profile_clashprojects_on_telegram),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1444,7 +1533,7 @@ private fun JoinSupportDialog(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Group,
-                                    contentDescription = "Discord Support",
+                                    contentDescription = textContext.getString(R.string.set_discord_support),
                                     tint = Color(0xFF5865F2),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -1452,13 +1541,13 @@ private fun JoinSupportDialog(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "LastWave Discord",
+                                text = textContext.getString(R.string.profile_lastwave_discord),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "Community & discussions",
+                                text = textContext.getString(R.string.profile_community_and_discussions),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1479,7 +1568,7 @@ private fun JoinSupportDialog(
                 shape = RoundedCornerShape(14.dp),
             ) {
                 Text(
-                    text = "Close",
+                    text = textContext.getString(R.string.common_close),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1503,7 +1592,7 @@ private fun openMaterialYouChannel(context: android.content.Context) {
         runCatching { context.startActivity(genericTgIntent); true }.getOrDefault(false) ||
         runCatching { context.startActivity(webIntent); true }.getOrDefault(false)
     if (!success) {
-        android.widget.Toast.makeText(context, "No browser or Telegram app available", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, com.lastwave.app.util.AppLocaleManager.wrap(context).getString(R.string.profile_no_browser), android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -1522,7 +1611,7 @@ private fun openTelegramSupport(context: android.content.Context) {
         runCatching { context.startActivity(genericTgIntent); true }.getOrDefault(false) ||
         runCatching { context.startActivity(webIntent); true }.getOrDefault(false)
     if (!success) {
-        android.widget.Toast.makeText(context, "No browser or Telegram app available", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, com.lastwave.app.util.AppLocaleManager.wrap(context).getString(R.string.profile_no_browser), android.widget.Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -1532,6 +1621,6 @@ private fun openDiscordSupport(context: android.content.Context) {
     }
     val success = runCatching { context.startActivity(discordIntent); true }.getOrDefault(false)
     if (!success) {
-        android.widget.Toast.makeText(context, "No browser available to open link", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(context, com.lastwave.app.util.AppLocaleManager.wrap(context).getString(R.string.profile_browser_hint), android.widget.Toast.LENGTH_SHORT).show()
     }
 }

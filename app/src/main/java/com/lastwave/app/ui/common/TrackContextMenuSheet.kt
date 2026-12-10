@@ -25,6 +25,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 import android.content.Context
 import android.content.Intent
@@ -56,7 +58,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PlaylistAdd
@@ -65,10 +66,15 @@ import androidx.compose.material.icons.rounded.QueuePlayNext
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.AlertDialog
+import com.lastwave.app.ui.common.ExpressiveModalSheet
+import com.lastwave.app.ui.common.ExpressiveSegmentedGroup
+import com.lastwave.app.ui.common.ExpressiveSegmentedOptionRow
+import com.lastwave.app.ui.common.groupPositionFor
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -163,7 +169,7 @@ class StartMixMenuViewModel @Inject constructor(
         if (trackName.isBlank() || artistName.isBlank()) return
         viewModelScope.launch {
             runCatching {
-                android.widget.Toast.makeText(appContext, "Finding similar songs for $trackName…", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(appContext, com.lastwave.app.util.AppLocaleManager.wrap(appContext).getString(com.lastwave.app.R.string.player_finding_related, (trackName).toString()), android.widget.Toast.LENGTH_SHORT).show()
                 val similar = generateRepository.fetchSimilarTracks(
                     track = trackName,
                     artist = artistName,
@@ -173,9 +179,9 @@ class StartMixMenuViewModel @Inject constructor(
                 if (similar.isNotEmpty()) {
                     val playable = similar.map { it.toPlayableTrack() }
                     musicPlayer.replaceUpcoming(playable)
-                    android.widget.Toast.makeText(appContext, "Queue switched to a mix of ${playable.size} songs", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(appContext, com.lastwave.app.util.AppLocaleManager.wrap(appContext).getString(com.lastwave.app.R.string.player_queue_mix_count, (playable.size).toString()), android.widget.Toast.LENGTH_SHORT).show()
                 } else {
-                    android.widget.Toast.makeText(appContext, "Could not find related tracks", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(appContext, com.lastwave.app.util.AppLocaleManager.wrap(appContext).getString(com.lastwave.app.R.string.player_no_related), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }.onFailure { error ->
                 android.util.Log.e("StartMix", "Failed to append mix tracks", error)
@@ -332,28 +338,35 @@ class ExploreGenreMenuViewModel @Inject constructor(private val genreExplorer: c
 }
 
 internal fun extractYouTubeVideoId(urlOrId: String?): String? {
-    if (urlOrId.isNullOrBlank()) return null
-    val trimmed = urlOrId.trim()
-    if (trimmed.length == 11 && trimmed.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) {
-        return trimmed
-    }
+    val trimmed = urlOrId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    fun String.validVideoIdOrNull() = takeIf { matches(Regex("^[a-zA-Z0-9_-]{11}$")) }
+    trimmed.validVideoIdOrNull()?.let { return it }
     return try {
         val uri = android.net.Uri.parse(trimmed)
         val host = uri.host?.lowercase().orEmpty()
-        if (host.contains("youtu.be")) {
-            uri.pathSegments.firstOrNull()?.takeIf { it.length == 11 }
-        } else if (host.contains("youtube.com")) {
-            uri.getQueryParameter("v")?.takeIf { it.isNotBlank() }
+        if (host == "youtu.be" || host.endsWith(".youtu.be")) {
+            uri.pathSegments.firstOrNull()?.validVideoIdOrNull()
+        } else if (host == "youtube.com" || host.endsWith(".youtube.com")) {
+            uri.getQueryParameter("v")?.validVideoIdOrNull()
                 ?: uri.pathSegments.let { segments ->
                     val idx = segments.indexOf("shorts").takeIf { it != -1 }
                         ?: segments.indexOf("embed").takeIf { it != -1 }
                         ?: segments.indexOf("v").takeIf { it != -1 }
-                    if (idx != null && idx >= 0 && idx + 1 < segments.size) segments[idx + 1].takeIf { it.length == 11 } else null
+                    if (idx != null && idx + 1 < segments.size) segments[idx + 1].validVideoIdOrNull() else null
                 }
         } else null
     } catch (_: Exception) {
         null
     }
+}
+
+internal fun youTubeMusicWatchUrl(videoId: String): String =
+    "https://music.youtube.com/watch?v=$videoId"
+
+internal fun youTubeMusicSearchUrl(title: String, artist: String): String {
+    val query = "$title $artist".trim()
+    val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+    return "https://music.youtube.com/search?q=$encoded"
 }
 
 @HiltViewModel
@@ -367,33 +380,59 @@ class TrackLinkViewModel @Inject constructor(
         existingVideoId: String?,
         url: String?,
     ) {
-        val directId = existingVideoId?.takeIf { it.isNotBlank() } ?: extractYouTubeVideoId(url)
+        resolveYouTubeLink(title, artist, existingVideoId, url, ::copyToClipboard)
+    }
+
+    fun shareYouTubeLink(
+        title: String,
+        artist: String,
+        existingVideoId: String?,
+        url: String?,
+    ) {
+        resolveYouTubeLink(title, artist, existingVideoId, url) { link ->
+            val shareText = listOf("$title\n$artist".trim(), link).joinToString("\n")
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, shareText)
+            }
+            appContext.startActivity(
+                Intent.createChooser(shareIntent, appContext.getString(R.string.common_share))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
+    }
+
+    private fun resolveYouTubeLink(
+        title: String,
+        artist: String,
+        existingVideoId: String?,
+        url: String?,
+        onResolved: (String) -> Unit,
+    ) {
+        val directId = extractYouTubeVideoId(existingVideoId) ?: extractYouTubeVideoId(url)
         if (directId != null) {
-            copyToClipboard("https://www.youtube.com/watch?v=$directId")
+            onResolved(youTubeMusicWatchUrl(directId))
             return
         }
         viewModelScope.launch {
             val link = runCatching {
-                val match = innerTube.findBestMatchOrNull(title, artist, prefetchStreams = false)
-                if (match != null && match.videoId.isNotBlank()) {
-                    "https://www.youtube.com/watch?v=${match.videoId}"
-                } else {
-                    val query = "$title $artist".trim()
-                    val encoded = java.net.URLEncoder.encode(query, "UTF-8")
-                    "https://www.youtube.com/results?search_query=$encoded"
-                }
+                currentCoroutineContext().ensureActive()
+                innerTube.findBestMatchOrNull(title, artist, prefetchStreams = false)
+                    ?.videoId?.let(::extractYouTubeVideoId)
+                    ?.let(::youTubeMusicWatchUrl)
+                    ?: youTubeMusicSearchUrl(title, artist)
             }.getOrElse {
-                val query = "$title $artist".trim()
-                val encoded = runCatching { java.net.URLEncoder.encode(query, "UTF-8") }.getOrDefault("")
-                "https://www.youtube.com/results?search_query=$encoded"
+                currentCoroutineContext().ensureActive()
+                youTubeMusicSearchUrl(title, artist)
             }
-            copyToClipboard(link)
+            onResolved(link)
         }
     }
 
     private fun copyToClipboard(link: String) {
         val clipboard = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-        val clip = android.content.ClipData.newPlainText("YouTube Link", link)
+        val clip = android.content.ClipData.newPlainText("YouTube Music Link", link)
         clipboard?.setPrimaryClip(clip)
         android.widget.Toast.makeText(appContext, appContext.getString(R.string.link_copied), android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -449,12 +488,12 @@ fun TrackContextMenuSheet(
     onRemoveFromPlaylist: (() -> Unit)? = null,
     onRemoveFromQueue: (() -> Unit)? = null,
     canWatchVideo: Boolean = true,
+    onWatchVideo: (() -> Unit)? = null,
     genreResolverViewModel: GenreRowViewModel = hiltViewModel(),
     startMixViewModel: StartMixMenuViewModel = hiltViewModel(),
     exploreGenreViewModel: ExploreGenreMenuViewModel = hiltViewModel(),
     downloadViewModel: DownloadMenuViewModel = hiltViewModel(),
     artistAlbumViewModel: ArtistAlbumMenuViewModel = hiltViewModel(),
-    trackLinkViewModel: TrackLinkViewModel = hiltViewModel(),
     exclusionViewModel: RecommendationExclusionMenuViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -480,6 +519,14 @@ fun TrackContextMenuSheet(
     var showDetailsSheet by remember { mutableStateOf(false) }
     var showJamSheet by remember { mutableStateOf(false) }
     var showSyncedVideoDialog by remember { mutableStateOf(false) }
+    val openSyncedVideo = {
+        if (onWatchVideo != null) {
+            onWatchVideo()
+            dismissMenu()
+        } else {
+            showSyncedVideoDialog = true
+        }
+    }
     var showTimerDialog by remember { mutableStateOf(false) }
     var resolvedGenre by remember(target) { mutableStateOf<String?>(null) }
     var resolvingGenre by remember(target) { mutableStateOf(false) }
@@ -597,32 +644,43 @@ fun TrackContextMenuSheet(
             )
         }
 
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showTimerDialog = false }) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.menu_sleep_timer), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        androidx.compose.material3.IconButton(
-                            onClick = { showCustomDialog = true },
-                            modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                        ) {
-                            Icon(Icons.Rounded.Add, stringResource(R.string.menu_custom_timer))
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    listOf(0, 15, 30, 60).forEach { minutes ->
-                        TextButton(
-                            onClick = {
-                                musicPlayer.setSleepTimerMinutes(minutes)
-                                onDismiss()
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(if (minutes == 0) stringResource(R.string.menu_timer_off) else stringResource(R.string.menu_timer_minutes, minutes)) }
-                    }
+        val timerOptions = listOf(0, 15, 30, 60)
+        ExpressiveModalSheet(
+            title = stringResource(R.string.menu_sleep_timer),
+            icon = Icons.Rounded.Timer,
+            onDismiss = { showTimerDialog = false },
+            headerTrailing = {
+                IconButton(
+                    onClick = { showCustomDialog = true },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                ) {
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = stringResource(R.string.menu_custom_timer),
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            },
+        ) {
+            ExpressiveSegmentedGroup {
+                timerOptions.forEachIndexed { index, minutes ->
+                    ExpressiveSegmentedOptionRow(
+                        selected = false,
+                        position = groupPositionFor(index, timerOptions.size),
+                        title = if (minutes == 0) {
+                            stringResource(R.string.menu_timer_off)
+                        } else {
+                            stringResource(R.string.menu_timer_minutes, minutes)
+                        },
+                        showSelectionIndicator = false,
+                        onClick = {
+                            musicPlayer.setSleepTimerMinutes(minutes)
+                            showTimerDialog = false
+                            onDismiss()
+                        },
+                    )
                 }
             }
         }
@@ -678,11 +736,10 @@ fun TrackContextMenuSheet(
                 downloadViewModel = downloadViewModel,
                 startMixViewModel = startMixViewModel,
                 artistAlbumViewModel = artistAlbumViewModel,
-                trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
                 openJam = { showJamSheet = true },
-                openSyncedVideo = { showSyncedVideoDialog = true },
+                openSyncedVideo = openSyncedVideo,
                 openTimer = { showTimerDialog = true },
             )
         } else {
@@ -709,11 +766,10 @@ fun TrackContextMenuSheet(
                 downloadViewModel = downloadViewModel,
                 startMixViewModel = startMixViewModel,
                 artistAlbumViewModel = artistAlbumViewModel,
-                trackLinkViewModel = trackLinkViewModel,
                 exclusionViewModel = exclusionViewModel,
                 openDetails = { showDetailsSheet = true },
                 openJam = { showJamSheet = true },
-                openSyncedVideo = { showSyncedVideoDialog = true },
+                openSyncedVideo = openSyncedVideo,
                 openTimer = { showTimerDialog = true },
             )
         }
@@ -745,7 +801,6 @@ private fun ColumnScope.RedesignedTrackMenuContent(
     downloadViewModel: DownloadMenuViewModel,
     startMixViewModel: StartMixMenuViewModel,
     artistAlbumViewModel: ArtistAlbumMenuViewModel,
-    trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
     openJam: () -> Unit,
@@ -899,7 +954,7 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                         }
                     }
 
-                    // Row 3: Go to Artist | Go to Album
+                    // Go to Artist | Go to Album
                     add {
                         MenuActionRow(Icons.Rounded.Person, stringResource(R.string.menu_go_to_artist), enabled = !dismissing) {
                             val artist = t.artist.ifBlank { playable.artist }
@@ -924,8 +979,22 @@ private fun ColumnScope.RedesignedTrackMenuContent(
                                 enabled = !dismissing,
                             ) {
                                 openSyncedVideo()
-                                dismissMenu()
                             }
+                        }
+                    }
+                    add {
+                        MenuActionRow(
+                            icon = Icons.Rounded.Share,
+                            label = stringResource(R.string.common_share),
+                            enabled = !dismissing,
+                        ) {
+                            trackLinkViewModel.shareYouTubeLink(
+                                title = t.name,
+                                artist = t.artist,
+                                existingVideoId = t.videoId,
+                                url = t.url,
+                            )
+                            dismissMenu()
                         }
                     }
                 }
@@ -1028,7 +1097,6 @@ private fun ColumnScope.ClassicTrackMenuContent(
     downloadViewModel: DownloadMenuViewModel,
     startMixViewModel: StartMixMenuViewModel,
     artistAlbumViewModel: ArtistAlbumMenuViewModel,
-    trackLinkViewModel: TrackLinkViewModel,
     exclusionViewModel: RecommendationExclusionMenuViewModel,
     openDetails: () -> Unit,
     openJam: () -> Unit,
@@ -1093,6 +1161,22 @@ private fun ColumnScope.ClassicTrackMenuContent(
                         ) {
                             openSyncedVideo()
                         }
+                    }
+                }
+                add { pos ->
+                    ClassicMenuActionRow(
+                        icon = Icons.Rounded.Share,
+                        label = stringResource(R.string.common_share),
+                        position = pos,
+                        enabled = !dismissing,
+                    ) {
+                        trackLinkViewModel.shareYouTubeLink(
+                            title = t.name,
+                            artist = t.artist,
+                            existingVideoId = t.videoId,
+                            url = t.url,
+                        )
+                        dismissMenu()
                     }
                 }
                 if (isLocalFile) {

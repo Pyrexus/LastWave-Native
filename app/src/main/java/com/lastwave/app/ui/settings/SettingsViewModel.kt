@@ -144,6 +144,9 @@ class SettingsViewModel @Inject constructor(
     val watchSyncedPlaylistIds by lazy {
         settingsPreferences.watchSyncedPlaylistIds.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     }
+    val watchSyncedPlaylistIdsSelection by lazy {
+        settingsPreferences.watchSyncedPlaylistIdsSelection.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
     private val _availableWatchPlaylists = MutableStateFlow<List<com.lastwave.core.sync.WearPlaylistItem>>(emptyList())
     val availableWatchPlaylists = _availableWatchPlaylists.asStateFlow()
 
@@ -717,6 +720,10 @@ class SettingsViewModel @Inject constructor(
         settingsPreferences.setButtonNowPlayingEnabled(enabled)
     }
 
+    fun setMiniPlayerTimelineEnabled(enabled: Boolean) = launchSettingsAction("update mini player timeline setting") {
+        settingsPreferences.setMiniPlayerTimelineEnabled(enabled)
+    }
+
     fun setNowPlayingMiniLyricsEnabled(enabled: Boolean) = launchSettingsAction("update mini lyrics setting") {
         settingsPreferences.setNowPlayingMiniLyricsEnabled(enabled)
     }
@@ -878,11 +885,28 @@ class SettingsViewModel @Inject constructor(
         launchSettingsAction("update stop playback on recents setting") {
             settingsPreferences.setStopPlaybackOnTaskRemoved(enabled)
         }
-    fun setPauseOnZeroVolume(enabled: Boolean) =
-        launchSettingsAction("update pause on zero volume setting") {
-            settingsPreferences.setPauseOnZeroVolume(enabled)
+    val persistentShuffle: StateFlow<Boolean> = settingsPreferences.settings
+        .map { it.persistentShuffle }
+        .withSettingsFallback("persistent shuffle", false)
+        .stateIn(viewModelScope, SettingsSharing, false)
+
+    fun setPersistentShuffle(enabled: Boolean) =
+        launchSettingsAction("update persistent shuffle setting") {
+            settingsPreferences.setPersistentShuffle(enabled)
         }
+
+    fun setAutoSaveLikedOnPlay(enabled: Boolean) =
+        launchSettingsAction("update auto-save liked songs setting") {
+            settingsPreferences.setAutoSaveLikedOnPlay(enabled)
+        }
+
+    fun setAutoSaveLikedQuality(quality: Int) =
+        launchSettingsAction("update auto-save liked songs quality") {
+            settingsPreferences.setAutoSaveLikedQuality(quality)
+        }
+
     fun setWordByWordLyrics(enabled: Boolean) = launchSettingsAction("update word-by-word lyrics") { settingsPreferences.setWordByWordLyrics(enabled) }
+    fun setContributeLyrics(enabled: Boolean) = launchSettingsAction("update contribute lyrics") { settingsPreferences.setContributeLyrics(enabled) }
     fun setLyricsProvider(provider: com.lastwave.app.data.local.LyricsProvider) = launchSettingsAction("update lyrics provider") { settingsPreferences.setLyricsProvider(provider) }
     fun setLyricsOffsetMs(offsetMs: Long) = launchSettingsAction("update lyrics sync offset") {
         settingsPreferences.setLyricsOffsetMs(offsetMs.coerceIn(-10000L, 10000L))
@@ -949,6 +973,9 @@ class SettingsViewModel @Inject constructor(
         launchSettingsAction("update now playing monet color") {
             settingsPreferences.setNowPlayingMonetMode(mode)
         }
+    fun setNowPlayingMediaGlassEnabled(enabled: Boolean) = launchSettingsAction("update now playing media glass") {
+        settingsPreferences.setNowPlayingMediaGlassEnabled(enabled)
+    }
     fun setNowPlayingMonetColorHex(hex: String) =
         launchSettingsAction("update now playing custom monet color") {
             settingsPreferences.setNowPlayingMonetColorHex(hex)
@@ -1298,8 +1325,24 @@ class SettingsViewModel @Inject constructor(
         sb.appendLine(readCrashReports())
         sb.appendLine("---- startup trail (how far the last launches got) ----")
         sb.appendLine(runCatching { com.lastwave.app.StartupTrail.readTail(context) }.getOrDefault("(startup trail unavailable)"))
-        sb.appendLine("---- logcat (this process) ----")
-        sb.append(readOwnLogcat())
+        // Kept in memory for the whole process, unlike the phone's small logcat buffer,
+        // so a mid-song stop/reload still shows here minutes later.
+        sb.appendLine("---- playback journal (stalls, errors, re-resolves, stream swaps) ----")
+        sb.appendLine(
+            com.lastwave.app.playback.PlaybackDiagnostics.snapshot().joinToString("\n").ifBlank { "(no playback events)" },
+        )
+        val recorded = com.lastwave.app.diagnostics.LogcatRecorder.files(context)
+        if (recorded.isEmpty()) {
+            sb.appendLine("---- logcat (this process) ----")
+            sb.append(readOwnLogcat())
+        } else {
+            // Recorded continuously, so nothing has rotated out of the phone's small buffer.
+            sb.appendLine("---- logcat (recorded continuously, oldest first, earlier launches included) ----")
+            recorded.forEach { file ->
+                sb.appendLine("=== ${file.name} ===")
+                sb.appendLine(runCatching { file.readText(Charsets.UTF_8) }.getOrElse { "(unreadable: ${it.message})" })
+            }
+        }
         sb.appendLine("---- end ----")
         sb.toString()
     }

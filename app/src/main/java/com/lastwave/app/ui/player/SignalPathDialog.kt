@@ -65,6 +65,7 @@ fun SignalPathDialog(
     needsUsbPermission: Boolean,
     onRequestUsbAccess: () -> Unit,
     onDismiss: () -> Unit,
+    onDowngrade: (() -> Boolean)? = null,
     onReleaseUsbAccess: (() -> Unit)? = null,
     onEngageUsbAccess: (() -> Unit)? = null,
     internalAvailability: InternalDirectAvailability? = null,
@@ -136,6 +137,9 @@ fun SignalPathDialog(
                     isLast = false,
                 ) {
                     Text(report.sourceLabel, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                    report.streamSource?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     Text("$srcKHz\n$srcBits bit", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                 }
 
@@ -515,8 +519,18 @@ fun SignalPathDialog(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            if (onDowngrade?.invoke() == true) onDismiss()
+                        },
+                        enabled = onDowngrade != null,
+                    ) {
+                        Text("↓ Downgrade")
+                    }
                 }
             }
         }

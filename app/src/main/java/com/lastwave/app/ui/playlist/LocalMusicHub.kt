@@ -137,7 +137,9 @@ import com.lastwave.app.playback.toPlayableTrack
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.EdgeToEdgeDialogWindow
 import com.lastwave.app.ui.common.ExpressiveGroupTrackRow
+import com.lastwave.app.ui.common.ExpressiveModalSheet
 import com.lastwave.app.ui.common.ExpressiveMotion
+import com.lastwave.app.ui.common.ExpressiveSegmentedOptionRow
 import com.lastwave.app.ui.common.GroupGap
 import com.lastwave.app.ui.common.GroupPosition
 import com.lastwave.app.ui.common.OverflowMenuButton
@@ -362,6 +364,8 @@ fun LocalMusicHub(
     onBack: () -> Unit,
     viewModel: LocalMusicHubViewModel = hiltViewModel(),
 ) {
+    val textContext = LocalContext.current
+
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
@@ -426,15 +430,15 @@ fun LocalMusicHub(
     }
 
     val albumGroups = remember(playlist.tracks) {
-        buildAlbumGroups(playlist.tracks)
+        buildAlbumGroups(textContext, playlist.tracks)
     }
 
     val artistGroups = remember(playlist.tracks) {
-        buildArtistGroups(playlist.tracks)
+        buildArtistGroups(textContext, playlist.tracks)
     }
 
     val folderGroups = remember(playlist.tracks, safFolders, trackFolders) {
-        buildFolderGroups(
+        buildFolderGroups(textContext,
             tracks = playlist.tracks,
             safFolders = safFolders,
             trackFolders = trackFolders,
@@ -761,7 +765,7 @@ fun LocalMusicHub(
                                 items(artistAlbums, key = { it.key }) { album ->
                                     LocalSquareGridCard(
                                         title = album.title,
-                                        subtitle = pluralStringCountSongs(album.tracks.size),
+                                        subtitle = pluralStringCountSongs(textContext, album.tracks.size),
                                         trackName = album.tracks.firstOrNull()?.name ?: album.title,
                                         trackArtist = album.artist,
                                         artworkUrl = album.artworkUrl,
@@ -1055,7 +1059,7 @@ fun LocalMusicHub(
                                 pair.forEach { album ->
                                     LocalSquareGridCard(
                                         title = album.title,
-                                        subtitle = "${album.artist} • ${pluralStringCountSongs(album.tracks.size)}",
+                                        subtitle = textContext.getString(R.string.set_clarity_row, (album.artist).toString(), (pluralStringCountSongs(textContext, album.tracks.size)).toString()),
                                         trackName = album.tracks.firstOrNull()?.name ?: album.title,
                                         trackArtist = album.artist,
                                         artworkUrl = album.artworkUrl,
@@ -1079,7 +1083,7 @@ fun LocalMusicHub(
                             val firstTrack = album.tracks.firstOrNull()
                             ExpressiveGroupTrackRow(
                                 title = album.title,
-                                subtitle = "${album.artist} • ${pluralStringCountSongs(album.tracks.size)}",
+                                subtitle = textContext.getString(R.string.set_clarity_row, (album.artist).toString(), (pluralStringCountSongs(textContext, album.tracks.size)).toString()),
                                 position = groupPositionFor(index, filteredAlbums.size),
                                 onClick = {
                                     detailRoute = LocalDetailRoute.Album(album.key, album.title, album.artist)
@@ -1124,7 +1128,7 @@ fun LocalMusicHub(
                                 pair.forEach { artist ->
                                     LocalSquareGridCard(
                                         title = artist.name,
-                                        subtitle = "${artist.albumCount} albums • ${pluralStringCountSongs(artist.tracks.size)}",
+                                        subtitle = textContext.getString(R.string.pl_artist_album_track_count, (artist.albumCount).toString(), (pluralStringCountSongs(textContext, artist.tracks.size)).toString()),
                                         trackName = artist.tracks.firstOrNull()?.name ?: artist.name,
                                         trackArtist = artist.name,
                                         artworkUrl = artist.artworkUrl,
@@ -1149,7 +1153,7 @@ fun LocalMusicHub(
                             val firstTrack = artist.tracks.firstOrNull()
                             ExpressiveGroupTrackRow(
                                 title = artist.name,
-                                subtitle = "${artist.albumCount} albums • ${pluralStringCountSongs(artist.tracks.size)}",
+                                subtitle = textContext.getString(R.string.pl_artist_album_track_count, (artist.albumCount).toString(), (pluralStringCountSongs(textContext, artist.tracks.size)).toString()),
                                 position = groupPositionFor(index, filteredArtists.size),
                                 onClick = {
                                     detailRoute = LocalDetailRoute.Artist(artist.key, artist.name)
@@ -1226,7 +1230,7 @@ fun LocalMusicHub(
                         ) { index, folder ->
                             ExpressiveGroupTrackRow(
                                 title = folder.title,
-                                subtitle = "${folder.subtitle} • ${pluralStringCountSongs(folder.tracks.size)}",
+                                subtitle = textContext.getString(R.string.set_clarity_row, (folder.subtitle).toString(), (pluralStringCountSongs(textContext, folder.tracks.size)).toString()),
                                 position = groupPositionFor(index, filteredFolders.size),
                                 onClick = {
                                     detailRoute = LocalDetailRoute.Folder(folder.key, folder.title)
@@ -1297,7 +1301,7 @@ fun LocalMusicHub(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
                                     Text(
-                                        "${pluralStringCountSongs(offlineLikedTracks.size)} • ${stringResource(R.string.local_offline_likes_sub)}",
+                                        textContext.getString(R.string.set_clarity_row, (pluralStringCountSongs(textContext, offlineLikedTracks.size)).toString(), (stringResource(R.string.local_offline_likes_sub)).toString()),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                                         maxLines = 1,
@@ -1364,7 +1368,7 @@ fun LocalMusicHub(
                             }
                             ExpressiveGroupTrackRow(
                                 title = offlinePl.name,
-                                subtitle = pluralStringCountSongs(offlinePl.trackUrls.size),
+                                subtitle = pluralStringCountSongs(textContext, offlinePl.trackUrls.size),
                                 position = groupPositionFor(index, filteredOfflinePlaylists.size),
                                 onClick = {
                                     detailRoute = LocalDetailRoute.OfflinePlaylistDetail(offlinePl.id)
@@ -1536,7 +1540,7 @@ fun LocalMusicHub(
                         label = stringResource(R.string.local_play_next),
                         onClick = {
                             viewModel.playNext(selectedTracks)
-                            Toast.makeText(context, "${selectedTracks.size} queued next", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, textContext.getString(R.string.pl_value_queued_next, (selectedTracks.size).toString()), Toast.LENGTH_SHORT).show()
                             selectedUrls = emptySet()
                         },
                     )
@@ -1633,7 +1637,7 @@ fun LocalMusicHub(
             onDismiss = { batchOfflinePlaylistTargetTracks = null },
             onPickPlaylist = { playlistId ->
                 viewModel.addTracksToOfflinePlaylist(playlistId, tracksToAdd)
-                Toast.makeText(context, "Added ${tracksToAdd.size} tracks", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, textContext.getString(R.string.pl_added_value_tracks, (tracksToAdd.size).toString()), Toast.LENGTH_SHORT).show()
                 batchOfflinePlaylistTargetTracks = null
                 selectedUrls = emptySet()
             },
@@ -1764,6 +1768,8 @@ private fun LocalHeroHeader(
     onRenameOfflinePlaylist: (() -> Unit)?,
     onDeleteOfflinePlaylist: (() -> Unit)?,
 ) {
+    val textContext = LocalContext.current
+
     val totalMs = remember(tracks) { tracks.sumOf { (it.durationMs ?: 0L).coerceAtLeast(0L) } }
     val representativeTrack = tracks.firstOrNull { !it.artworkUrl.isNullOrBlank() }
         ?: tracks.firstOrNull()
@@ -1820,9 +1826,9 @@ private fun LocalHeroHeader(
                 )
                 Spacer(Modifier.height(4.dp))
                 val subtitleParts = buildList {
-                    add(pluralStringCountSongs(tracks.size))
-                    if (totalMs > 0L) add(formatTotalDuration(totalMs))
-                    if (detailRoute == null && safFolderCount > 0) add("$safFolderCount folders")
+                    add(pluralStringCountSongs(textContext, tracks.size))
+                    if (totalMs > 0L) add(formatTotalDuration(textContext, totalMs))
+                    if (detailRoute == null && safFolderCount > 0) add(textContext.getString(R.string.pl_value_folders, (safFolderCount).toString()))
                     if (detailRoute == null && storageBytes > 0L) add(formatBytes(storageBytes))
                 }
                 Text(
@@ -1880,7 +1886,7 @@ private fun LocalHeroHeader(
                 Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Shuffle",
+                    textContext.getString(R.string.wave_widget_shuffle),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -2553,81 +2559,44 @@ private fun BatchOfflinePlaylistSheet(
     onPickPlaylist: (String) -> Unit,
     onRequestCreateNew: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-    ) {
-        EdgeToEdgeDialogWindow()
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .adaptiveContentWidth(maxWidth = 640.dp)
-                .align(Alignment.CenterHorizontally)
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        stringResource(R.string.local_add_to_offline_playlist),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        pluralStringCountSongs(tracks.size),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                FilledTonalButton(onClick = onRequestCreateNew, shape = ExpressivePillShape) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.local_new_playlist))
-                }
-            }
+    val textContext = LocalContext.current
 
-            if (playlists.isEmpty()) {
-                Text(
-                    stringResource(R.string.local_empty_offline_playlists),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(playlists, key = { it.id }) { pl ->
-                        Surface(
-                            onClick = { onPickPlaylist(pl.id) },
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.AutoMirrored.Rounded.QueueMusic, contentDescription = null)
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(pl.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        pluralStringCountSongs(pl.trackUrls.size),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                    }
+    ExpressiveModalSheet(
+        title = stringResource(R.string.local_add_to_offline_playlist),
+        subtitle = pluralStringCountSongs(textContext, tracks.size),
+        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+        onDismiss = onDismiss,
+        headerTrailing = {
+            FilledTonalButton(onClick = onRequestCreateNew, shape = ExpressivePillShape) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(stringResource(R.string.local_new_playlist))
+            }
+        },
+    ) {
+        if (playlists.isEmpty()) {
+            Text(
+                stringResource(R.string.local_empty_offline_playlists),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                verticalArrangement = Arrangement.spacedBy(GroupGap),
+            ) {
+                itemsIndexed(playlists, key = { _, it -> it.id }) { index, pl ->
+                    ExpressiveSegmentedOptionRow(
+                        selected = false,
+                        position = groupPositionFor(index, playlists.size),
+                        title = pl.name,
+                        subtitle = pluralStringCountSongs(textContext, pl.trackUrls.size),
+                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        showSelectionIndicator = false,
+                        onClick = { onPickPlaylist(pl.id) },
+                    )
                 }
             }
-            Spacer(Modifier.height(12.dp))
         }
     }
 }
@@ -2694,7 +2663,7 @@ private fun artistKeyOf(track: GeneratedTrack): String {
     return artist.lowercase()
 }
 
-private fun buildAlbumGroups(tracks: List<GeneratedTrack>): List<LocalAlbumGroup> {
+private fun buildAlbumGroups(textContext: Context, tracks: List<GeneratedTrack>): List<LocalAlbumGroup> {
     val grouped = linkedMapOf<String, MutableList<GeneratedTrack>>()
     for (track in tracks) {
         grouped.getOrPut(albumKeyOf(track)) { mutableListOf() }.add(track)
@@ -2707,10 +2676,10 @@ private fun buildAlbumGroups(tracks: List<GeneratedTrack>): List<LocalAlbumGroup
                 { it.name.lowercase() },
             ),
         )
-        val displayTitle = sorted.firstNotNullOfOrNull { it.album?.trim()?.takeIf(String::isNotBlank) } ?: "Unknown Album"
+        val displayTitle = sorted.firstNotNullOfOrNull { it.album?.trim()?.takeIf(String::isNotBlank) } ?: textContext.getString(R.string.pl_unknown_album)
         val displayArtist = sorted.firstNotNullOfOrNull {
             it.albumArtist?.trim()?.takeIf(String::isNotBlank) ?: it.artist.trim().takeIf(String::isNotBlank)
-        } ?: "Unknown Artist"
+        } ?: textContext.getString(R.string.pl_unknown_artist)
         val art = sorted.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) }
         LocalAlbumGroup(
             key = key,
@@ -2722,7 +2691,7 @@ private fun buildAlbumGroups(tracks: List<GeneratedTrack>): List<LocalAlbumGroup
     }.sortedBy { it.title.lowercase() }
 }
 
-private fun buildArtistGroups(tracks: List<GeneratedTrack>): List<LocalArtistGroup> {
+private fun buildArtistGroups(textContext: Context, tracks: List<GeneratedTrack>): List<LocalArtistGroup> {
     val grouped = linkedMapOf<String, MutableList<GeneratedTrack>>()
     for (track in tracks) {
         grouped.getOrPut(artistKeyOf(track)) { mutableListOf() }.add(track)
@@ -2731,7 +2700,7 @@ private fun buildArtistGroups(tracks: List<GeneratedTrack>): List<LocalArtistGro
         val sorted = list.sortedBy { it.name.lowercase() }
         val displayName = sorted.firstNotNullOfOrNull {
             it.albumArtist?.trim()?.takeIf(String::isNotBlank) ?: it.artist.trim().takeIf(String::isNotBlank)
-        } ?: "Unknown Artist"
+        } ?: textContext.getString(R.string.pl_unknown_artist)
         val albumCount = sorted.map { albumKeyOf(it) }.distinct().size
         val art = sorted.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) }
         LocalArtistGroup(
@@ -2745,6 +2714,7 @@ private fun buildArtistGroups(tracks: List<GeneratedTrack>): List<LocalArtistGro
 }
 
 private fun buildFolderGroups(
+    textContext: Context,
     tracks: List<GeneratedTrack>,
     safFolders: List<Uri>,
     trackFolders: Map<String, String>,
@@ -2799,7 +2769,7 @@ private fun buildFolderGroups(
             }
             else -> LocalFolderGroup(
                 key = key,
-                title = "Device Audio",
+                title = textContext.getString(R.string.pl_device_audio),
                 subtitle = "MediaStore",
                 safUri = null,
                 tracks = list,
@@ -2819,12 +2789,12 @@ internal fun formatBadgeForTrack(track: GeneratedTrack): String? {
     }
 }
 
-private fun formatTotalDuration(totalMs: Long): String {
+private fun formatTotalDuration(textContext: Context, totalMs: Long): String {
     val totalMinutes = (totalMs / 60_000L).coerceAtLeast(1L)
     val hours = totalMinutes / 60L
     val mins = totalMinutes % 60L
-    return if (hours > 0L) "${hours}h ${mins}m" else "$totalMinutes min"
+    return if (hours > 0L) textContext.getString(R.string.local_duration_hours_min, hours, mins) else textContext.getString(R.string.local_duration_min, totalMinutes)
 }
 
-private fun pluralStringCountSongs(count: Int): String =
-    if (count == 1) "1 song" else "$count songs"
+private fun pluralStringCountSongs(textContext: Context, count: Int): String =
+    if (count == 1) textContext.getString(R.string.common_1_song) else textContext.getString(R.string.common_value_songs, count)

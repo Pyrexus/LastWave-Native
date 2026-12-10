@@ -53,6 +53,7 @@ class LocalStatsRepository @Inject constructor(
         val listensSize: Int,
         val listensPlays: Long,
         val listensDuration: Long,
+        val listeningTimeMs: Long,
         val albumsSize: Int,
         val historySize: Int,
         val newestHistoryMs: Long,
@@ -63,9 +64,6 @@ class LocalStatsRepository @Inject constructor(
 
     @Volatile
     private var cachedFastSnapshot: Pair<FastSnapshotKey, LocalStats>? = null
-
-    @Volatile
-    private var cachedStatsScreenSnapshot: Pair<FastSnapshotKey, LocalStats>? = null
 
     suspend fun load(): LocalStats = withContext(Dispatchers.Default) {
         val legacy = songPlayStatsDao.getAll()
@@ -91,13 +89,15 @@ class LocalStatsRepository @Inject constructor(
 
     suspend fun loadFast(historyLimit: Int = 240): LocalStats = withContext(Dispatchers.Default) {
         val clampedLimit = historyLimit.coerceAtLeast(1)
-        val (legacy, listens, albumSummaries, rawRecent) = coroutineScope {
+        val (snapshot, listeningTimeMs) = coroutineScope {
             val legacyDef = async { songPlayStatsDao.getSummaries() }
             val listensDef = async { historyDao.getTrackSummaries() }
             val albumsDef = async { historyDao.getAlbumSummaries() }
             val recentDef = async { historyDao.getRecent(clampedLimit) }
-            Quad4(legacyDef.await(), listensDef.await(), albumsDef.await(), recentDef.await())
+            val timeDef = async { historyDao.getListeningTimeMs() }
+            Quad4(legacyDef.await(), listensDef.await(), albumsDef.await(), recentDef.await()) to timeDef.await()
         }
+        val (legacy, listens, albumSummaries, rawRecent) = snapshot
         val key = FastSnapshotKey(
             historyLimit = clampedLimit,
             legacySize = legacy.size,
@@ -106,6 +106,7 @@ class LocalStatsRepository @Inject constructor(
             listensSize = listens.size,
             listensPlays = listens.sumOf { it.playCount },
             listensDuration = listens.sumOf { it.totalPlayTimeMs },
+            listeningTimeMs = listeningTimeMs,
             albumsSize = albumSummaries.size,
             historySize = rawRecent.size,
             newestHistoryMs = rawRecent.firstOrNull()?.listenedAtMillis ?: 0L,
@@ -114,36 +115,26 @@ class LocalStatsRepository @Inject constructor(
             if (prevKey == key) return@withContext stats
         }
         val history = distinctListeningHistory(rawRecent)
-        buildStatsFromSummaries(legacy, listens, albumSummaries, history)
+        buildStatsFromSummaries(legacy, listens, albumSummaries, history, listeningTimeMs = listeningTimeMs)
             .also { cachedFastSnapshot = key to it }
     }
 
-    /** Full date-accurate timeline paired with SQL-aggregated rankings for Listening Stats. */
-    suspend fun loadStatsScreenData(): LocalStats = withContext(Dispatchers.Default) {
-        val (legacy, listens, albumSummaries, timeline) = coroutineScope {
-            val legacyDef = async { songPlayStatsDao.getSummaries() }
-            val listensDef = async { historyDao.getTrackSummaries() }
-            val albumsDef = async { historyDao.getAlbumSummaries() }
-            val timelineDef = async { historyDao.getTimelineEvents() }
-            Quad4(legacyDef.await(), listensDef.await(), albumsDef.await(), timelineDef.await())
+    data class StatsScreenData(
+        val history: List<ListeningHistoryEntity>,
+        val artworkByTrackKey: Map<String, String>,
+    )
+
+    /** Dated ranges need neither lifetime GROUP BY scans nor years of imported listens. */
+    suspend fun loadStatsScreenData(sinceMillis: Long, source: String? = null): StatsScreenData = withContext(Dispatchers.Default) {
+        val history = historyDao.getTimelineEvents(sinceMillis, source)
+        val artwork = if (history.isEmpty()) emptyMap() else {
+            val keys = history.map { it.trackKey }.distinct()
+            // Stay below SQLite's bind-parameter limit on older Android releases.
+            keys.chunked(900).flatMap { songPlayStatsDao.findByTrackKeys(it) }
+                .mapNotNull { row -> row.artworkUrl?.let { listeningTrackKey(row.title, row.artist) to it } }
+                .toMap()
         }
-        val key = FastSnapshotKey(
-            historyLimit = Int.MAX_VALUE,
-            legacySize = legacy.size,
-            legacyPlays = legacy.sumOf { it.playCount },
-            legacyDuration = legacy.sumOf { it.totalPlayTimeMs },
-            listensSize = listens.size,
-            listensPlays = listens.sumOf { it.playCount },
-            listensDuration = listens.sumOf { it.totalPlayTimeMs },
-            albumsSize = albumSummaries.size,
-            historySize = timeline.size,
-            newestHistoryMs = timeline.firstOrNull()?.listenedAtMillis ?: 0L,
-        )
-        cachedStatsScreenSnapshot?.let { (prevKey, stats) ->
-            if (prevKey == key) return@withContext stats
-        }
-        buildStatsFromSummaries(legacy, listens, albumSummaries, timeline, maxRankings = 25)
-            .also { cachedStatsScreenSnapshot = key to it }
+        StatsScreenData(history, artwork)
     }
 
     /** Indexed per-track lookup for Details & Audio Specs without scanning full tables. */
@@ -196,6 +187,7 @@ class LocalStatsRepository @Inject constructor(
         albumSummaries: List<ListeningAlbumSummary>,
         history: List<ListeningHistoryEntity>,
         maxRankings: Int = 20,
+        listeningTimeMs: Long? = null,
     ): LocalStats {
         val legacyByKey = HashMap<String, SongPlayStatsSummary>(legacy.size)
         legacy.forEach { row ->
@@ -262,7 +254,9 @@ class LocalStatsRepository @Inject constructor(
                 trackCount = tracks.size.toLong(),
                 artistCount = artists.size.toLong(),
                 albumCount = albums.size.toLong(),
-                knownListeningSeconds = knownMs / 1_000L,
+                // Legacy per-track counters also include partial plays and old imports.
+                // The timer must use the same dated events as Listening Stats.
+                knownListeningSeconds = (listeningTimeMs ?: knownMs) / 1_000L,
                 countsAreLowerBounds = lowerBound,
             ),
             topTracks = tracks.take(maxRankings),
@@ -340,7 +334,6 @@ class LocalStatsRepository @Inject constructor(
         .map {
             cachedSnapshot = null
             cachedFastSnapshot = null
-            cachedStatsScreenSnapshot = null
             Unit
         }
 }

@@ -8,7 +8,6 @@ import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.data.network.LastFmApiService
 import com.lastwave.app.data.playlist.PlaylistRepository
 import com.lastwave.app.data.repository.HomeTrack
-import com.lastwave.app.data.repository.ViewingProfileState
 import com.lastwave.app.data.scrobbler.ExtraScrobblerPreferences
 import com.lastwave.app.data.scrobbler.ExtraService
 import com.lastwave.app.data.scrobbler.ExtraStatsPage
@@ -48,7 +47,7 @@ class ListenBrainzGenerationTest {
             api = api, sessionPreferences = session,
             recommendationExclusionDao = mockk(relaxed = true),
             tasteProfileProvider = mockk(relaxed = true),
-            playlistRepository = playlists, viewingProfileState = ViewingProfileState(),
+            playlistRepository = playlists,
             innerTube = innerTube, recommendationRepository = mockk(relaxed = true),
             songPlayStatsDao = mockk(relaxed = true), downloadedTrackDao = mockk(relaxed = true),
             extraScrobblerPreferences = extraPrefs, extraStatsRepository = stats,
@@ -80,7 +79,7 @@ class ListenBrainzGenerationTest {
     fun mixUsesListenBrainzRecommendationsWithoutLastFmKey() = runTest {
         val cfTitle = "Recommended Gem"
         val cfArtist = "Indie Act"
-        coEvery { stats.fetch(ExtraService.LISTENBRAINZ, account) } returns Result.success(
+        coEvery { stats.fetchBrainzTaste(account) } returns Result.success(
             com.lastwave.app.data.scrobbler.ExtraStatsData(
                 stats = com.lastwave.app.data.repository.HomeStats(5, 1, 1, 0),
                 recent = listOf(track),
