@@ -130,7 +130,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.isActive
 import java.io.File
@@ -621,6 +623,12 @@ class MusicPlayer @Inject constructor(
     private var cachedTickerNextTrack: PlayableTrack? = null
     internal val _state = MutableStateFlow(MusicPlayerState())
     val state: StateFlow<MusicPlayerState> = _state.asStateFlow()
+    // An explicit replay resets the presentation even when the queue item itself did not change.
+    private val _explicitPlays = MutableSharedFlow<PlayableTrack>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    internal val explicitPlays = _explicitPlays.asSharedFlow()
     /** Album identity for ALBUM loudness mode: one measurement spans the album. */
     private val loudnessAlbumKey: StateFlow<String?> = _state
         .map { it.current?.album }
@@ -1483,6 +1491,7 @@ class MusicPlayer @Inject constructor(
                 it.copy(
                     current = currentTrack,
                     currentIndex = currentIndex,
+                    currentQueueEntryId = mediaItem.manualQueueId(),
                     positionMs = targetPos,
                     bufferedPositionMs = targetPlayer.bufferedPosition.coerceAtLeast(0L),
                     durationMs = effectiveDuration(targetPlayer.duration, targetPlayer, it.durationMs),
@@ -1895,13 +1904,15 @@ class MusicPlayer @Inject constructor(
                 val title = uri.getQueryParameter("title").orEmpty()
                 val artist = uri.getQueryParameter("artist").orEmpty()
 
+                val startInVideoMode = uri.getBooleanQueryParameter("startInVideoMode", false)
                 val track = when {
-                    !videoId.isNullOrBlank() -> _state.value.queue.firstOrNull { it.videoId == videoId }
-                        ?: _state.value.current?.takeIf { it.videoId == videoId }
+                    !videoId.isNullOrBlank() -> (_state.value.queue.asSequence() + listOfNotNull(_state.value.current))
+                        .firstOrNull { it.videoId == videoId && it.startInVideoMode == startInVideoMode }
                         ?: PlayableTrack(
                             title = title,
                             artist = artist,
                             videoId = videoId,
+                            startInVideoMode = startInVideoMode,
                             internalTrackId = streamResolver.playback.requested
                                 ?.takeIf { it.youtubeVideoId == videoId }
                                 ?.trackId,
@@ -2235,7 +2246,7 @@ class MusicPlayer @Inject constructor(
                                 else -> "DSD64"
                             }
                             sampleMime.contains("eac3") || sampleMime.contains("ec-3") ||
-                                sampleMime.contains("ac-3") || sampleMime.contains("ac3") -> "DOLBY ATMOS"
+                                sampleMime.contains("ac-3") || sampleMime.contains("ac3") || sampleMime.contains("ac4") -> "DOLBY ATMOS"
                             sampleMime.contains("mha1") || sampleMime.contains("mhm1") -> "SPATIAL AUDIO"
                             sampleMime.contains("opus") -> "OPUS"
                             sampleMime.contains("flac") -> "FLAC"
@@ -2291,6 +2302,9 @@ class MusicPlayer @Inject constructor(
                                     else -> detectedCodec
                                 }
                                 val isDsdCodec = detectedCodec.startsWith("DSD")
+                                val nextIsLossless = detectedCodec == "FLAC" || isDsdCodec
+                                // A lossy stream in place of the promised lossless one: the promised label, depth and bitrate are not its own.
+                                val brokePromise = snapshot.isLossless && !nextIsLossless
                                 val finalCodec = if (detectedCodec == "FLAC") {
                                     if (detectedBadge == "FLAC" && currentIsExplicit && updated.audioCodec?.contains("/") == true) {
                                         updated.audioCodec
@@ -2299,16 +2313,15 @@ class MusicPlayer @Inject constructor(
                                     }
                                 } else if (isDsdCodec) {
                                     detectedCodec
-                                } else if (currentIsExplicit && updated.audioCodec != "FLAC" && updated.audioCodec != "HI-RES FLAC" && updated.audioCodec != "LOSSLESS") {
+                                } else if (!brokePromise && currentIsExplicit && updated.audioCodec != "FLAC" && updated.audioCodec != "HI-RES FLAC" && updated.audioCodec != "LOSSLESS") {
                                     updated.audioCodec
                                 } else {
                                     detectedBadge
                                 }
-                                val nextIsLossless = detectedCodec == "FLAC" || isDsdCodec
                                 updated = updated.copy(
                                     audioCodec = finalCodec,
-                                    bitDepth = if (isDsdCodec) 1 else (manifestDepth ?: updated.bitDepth ?: sourceDepth),
-                                    bitrateKbps = if (detectedCodec == "FLAC" || isDsdCodec) (updated.bitrateKbps ?: bitrate) else (updated.bitrateKbps ?: bitrate ?: if (detectedCodec == "OPUS") 160 else null),
+                                    bitDepth = if (isDsdCodec) 1 else if (brokePromise) null else (manifestDepth ?: updated.bitDepth ?: sourceDepth),
+                                    bitrateKbps = updated.bitrateKbps.takeUnless { brokePromise } ?: bitrate ?: if (detectedCodec == "OPUS") 160 else null,
                                     isLossless = nextIsLossless,
                                     playingQualityTier = if (nextIsLossless != snapshot.isLossless) null else updated.playingQualityTier,
                                 )
@@ -3122,6 +3135,7 @@ class MusicPlayer @Inject constructor(
             endlessDiscover = false,
             playWhenReady = playWhenReady,
         )
+        if (playWhenReady) _explicitPlays.tryEmit(track)
         if (radioAllowed) {
             _state.update { it.copy(isEndlessQueue = true) }
             startRadioQueue(track)
@@ -3385,7 +3399,7 @@ class MusicPlayer @Inject constructor(
                     learnQueueVideoId(effectiveIndex, selectedTrack, learnedVideoId, resolved?.rematchedFromVideoId)
                     val mediaItems = effectiveTracks.mapIndexed { index, track ->
                         val itemTrack = if (index == effectiveIndex) playbackTrack else track
-                        itemTrack.toMediaItem(if (index == effectiveIndex) resolved else null)
+                        newQueueItem(itemTrack, if (index == effectiveIndex) resolved else null)
                     }
                     val targetStartCue = startPositionMs.coerceAtLeast(0L)
                     resetPlayhead(targetStartCue, selectedTrack.mediaIdKey())
@@ -3455,7 +3469,7 @@ class MusicPlayer @Inject constructor(
                             publishResolvedQuality(ytFallback, expectedMediaId = selectedTrack.mediaIdKey())
                             cacheCurrentTrackStream(ytFallback)
                             val mediaItems = effectiveTracks.mapIndexed { index, track ->
-                                track.toMediaItem(if (index == effectiveIndex) ytFallback else null)
+                                newQueueItem(track, if (index == effectiveIndex) ytFallback else null)
                             }
                             player.setMediaItems(mediaItems, effectiveIndex, startPositionMs.coerceAtLeast(0L))
                             applyQueueShuffle(isShuffle, effectiveIndex, mediaItems.size)
@@ -3554,6 +3568,13 @@ class MusicPlayer @Inject constructor(
         player.shuffleModeEnabled = enabled && persistentShufflePref
     }
 
+    // Uploads can occur more than once, including in restored queues. Only insertNext
+    // adds IDs to queuedNextIds, so tagging an upload here does not change play order.
+    private fun newQueueItem(track: PlayableTrack, resolved: ResolvedStream? = null): MediaItem {
+        val item = track.toMediaItem(resolved)
+        return if (track.startInVideoMode) item.withManualQueueId(nextManualQueueId.getAndIncrement()) else item
+    }
+
     fun playNext(track: PlayableTrack) = playNext(listOf(track))
 
     fun playNext(tracks: List<PlayableTrack>) = insertNext(tracks, behindQueued = false)
@@ -3648,7 +3669,7 @@ class MusicPlayer @Inject constructor(
             val wasEnded = player.playbackState == Player.STATE_ENDED
             val wasEmpty = player.mediaItemCount == 0
             val previousCount = player.mediaItemCount
-            player.addMediaItem(enriched.toMediaItem())
+            player.addMediaItem(newQueueItem(enriched))
             // Under shuffle the append lands at a random permutation
             // spot; pin it at the end of the actual play order.
             placeInsertedIndexInShuffleOrder(player.mediaItemCount - 1, last = true)
@@ -3687,7 +3708,7 @@ class MusicPlayer @Inject constructor(
             val wasEmpty = player.mediaItemCount == 0
             val wasEnded = player.playbackState == Player.STATE_ENDED
             val previousCount = player.mediaItemCount
-            player.addMediaItems(fresh.map(PlayableTrack::toMediaItem))
+            player.addMediaItems(fresh.map { newQueueItem(it) })
             refresh(player)
             val currentIndex = player.currentMediaItemIndex
             enrichUpcomingQueue(currentIndex.coerceAtLeast(0))
@@ -3772,7 +3793,7 @@ class MusicPlayer @Inject constructor(
             }
             if (fresh.isEmpty()) return@onMain
 
-            player.addMediaItems(fresh.map(PlayableTrack::toMediaItem))
+            player.addMediaItems(fresh.map { newQueueItem(it) })
             refresh(player)
             val currentIndex = player.currentMediaItemIndex
             enrichUpcomingQueue(currentIndex)
@@ -5031,7 +5052,7 @@ class MusicPlayer @Inject constructor(
             return@onMain
         }
         val safeIndex = index.coerceIn(0, player.mediaItemCount)
-        player.addMediaItem(safeIndex, enriched.toMediaItem())
+        player.addMediaItem(safeIndex, newQueueItem(enriched))
         refresh(player)
         persistPlaybackSession()
     }
@@ -5379,7 +5400,7 @@ class MusicPlayer @Inject constructor(
 
             val misc = latestPlaybackSettings
             val quality = selectedStreamingQuality(misc)
-            val wantProvider = (misc.preferLosslessStreaming || misc.jioSaavnEnabled) &&
+            val wantProvider = !nextTrack.startInVideoMode && (misc.preferLosslessStreaming || misc.jioSaavnEnabled) &&
                 quality != LosslessMusicApi.QUALITY_YOUTUBE && (!losslessMusicApi.isCoolingDown || misc.jioSaavnEnabled)
             val direct = misc.hiResStart == HiResStart.DIRECT
             val providerJob = if (wantProvider) launch {
@@ -5449,6 +5470,7 @@ class MusicPlayer @Inject constructor(
 
         val track = item.toPlayableTrack()
         val resolvedId = stream.youtubeCandidate?.videoId
+        if (track.startInVideoMode && resolvedId != track.videoId) return null
         val identified = if (resolvedId != null &&
             (track.videoId.isNullOrBlank() || track.videoId == stream.rematchedFromVideoId)
         ) {
@@ -7059,8 +7081,10 @@ class MusicPlayer @Inject constructor(
             }
         }
 
-        val resolvedBadge = badge ?: initialInspection.badge
-        val isLossless = isLosslessTrack ?: initialInspection.isLossless
+        // Downloads saved before the codec was read from the file are listed as AAC whatever they hold.
+        val savedAsAacByMistake = badge?.contains("AAC") == true && initialInspection.badge !in setOf("AAC", "AUDIO")
+        val resolvedBadge = badge?.takeUnless { savedAsAacByMistake } ?: initialInspection.badge
+        val isLossless = isLosslessTrack?.takeUnless { savedAsAacByMistake } ?: initialInspection.isLossless
         val trackKey = "${displayArtist.lowercase()}_${displayTitle.lowercase()}"
         val effectiveDurationMs = healedDurationMs ?: knownDurationMs?.takeIf { it > 0 }
 
@@ -7150,6 +7174,9 @@ class MusicPlayer @Inject constructor(
     ): ResolvedStream? {
         val title = track.title.trim()
         val artist = track.artist.trim()
+
+        // A download matched by title can be a different edit with a different timeline.
+        if (track.startInVideoMode) return null
 
         // 1. If track already carries a playbackUrl (e.g. from Downloads screen), check it first
         track.playbackUrl?.takeIf(String::isNotBlank)?.let { preUrl ->
@@ -7352,6 +7379,7 @@ class MusicPlayer @Inject constructor(
         val key = listOf(
             identityKey,
             videoId,
+            track.startInVideoMode,
             allowLossless,
             excludedLosslessUrls,
             allowLocalDownloads,
@@ -7492,7 +7520,8 @@ class MusicPlayer @Inject constructor(
         if (allowLocalDownloads) {
             resolveLocalDownloadedAudioStream(track, deepScan = false)?.let { return@coroutineScope it }
         }
-        val wantProvider = allowLossless && (miscSnapshot.preferLosslessStreaming || miscSnapshot.jioSaavnEnabled) &&
+        val wantProvider = allowLossless && !track.startInVideoMode &&
+            (miscSnapshot.preferLosslessStreaming || miscSnapshot.jioSaavnEnabled) &&
             requestedQuality != LosslessMusicApi.QUALITY_YOUTUBE &&
             losslessBudget != LosslessBudget.Disabled
         PlaybackStartupLog.cacheLookupStart()
@@ -8106,7 +8135,7 @@ class MusicPlayer @Inject constructor(
             val entry = try {
                 resolveYoutubeEntry(identity, track.durationMs, claimPlayback, requestedQuality)
             } catch (failure: Throwable) {
-                if (failure is CancellationException || !isDeadVideoIdFailure(failure) || track.title.isBlank()) {
+                if (track.startInVideoMode || failure is CancellationException || !isDeadVideoIdFailure(failure) || track.title.isBlank()) {
                     throw failure
                 }
                 return resolveRematchedYoutubeStream(track, directId, claimPlayback, requestedQuality, deadFailure = failure)
@@ -8575,7 +8604,8 @@ class MusicPlayer @Inject constructor(
             streamQualityTier(currentStream) < requestedQuality
         ) return false
         val aboveLimit = !isStreamAllowedForQuality(currentStream, requestedQuality, misc)
-        val wantLossless = misc.preferLosslessStreaming && requestedQuality != LosslessMusicApi.QUALITY_YOUTUBE
+        val wantLossless = !track.startInVideoMode && misc.preferLosslessStreaming &&
+            requestedQuality != LosslessMusicApi.QUALITY_YOUTUBE
         if (expectedMediaId == activeUpgradeMediaId && requestedQuality == activeUpgradeTargetQuality &&
             activeUpgradeJob?.isActive == true
         ) return false
@@ -9388,7 +9418,10 @@ class MusicPlayer @Inject constructor(
             return OverlapSwap.Unavailable
         }
         val liveMediaId = live.currentMediaItem?.mediaId ?: return OverlapSwap.Unavailable
-        val candidateItem = track.toMediaItem(candidate)
+        val candidateItem = track.toMediaItem(candidate).let { item ->
+            val id = if (track.startInVideoMode) live.currentMediaItem?.manualQueueId() else null
+            if (id != null) item.withManualQueueId(id) else item
+        }
         val queue = (0 until live.mediaItemCount).map { i ->
             if (i == index) candidateItem else live.getMediaItemAt(i)
         }
@@ -9905,7 +9938,7 @@ class MusicPlayer @Inject constructor(
         val losslessPrefix = "lossless:${track.mediaIdKey()}:"
 
         // 1. Prefer prepared lossless stream if lossless is allowed
-        if (!bypassLossless) {
+        if (!bypassLossless && !track.startInVideoMode) {
             val losslessHit = preparedStreams.values.firstOrNull { stream ->
                 !stream.isExpired() && stream.cacheKey.startsWith(losslessPrefix) &&
                     isStreamAllowedForQuality(stream, requestedQuality, latestPlaybackSettings)
@@ -9914,7 +9947,7 @@ class MusicPlayer @Inject constructor(
         }
 
         // 2. Local / offline download
-        val localHit = preparedStreams.values.firstOrNull { stream ->
+        val localHit = if (track.startInVideoMode) null else preparedStreams.values.firstOrNull { stream ->
             !stream.isExpired() && (stream.cacheKey.startsWith("local:") || stream.cacheKey.startsWith("offline:")) &&
                 stream.cacheKey.substringAfter(':') == localKey
         }
@@ -10190,7 +10223,7 @@ class MusicPlayer @Inject constructor(
     ) {
         val restoredIndex = restoredSession.currentIndex.coerceIn(restoredSession.queue.indices)
         restoredPlayer.setMediaItems(
-            restoredSession.queue.map(PlayableTrack::toMediaItem),
+            restoredSession.queue.map { newQueueItem(it) },
             restoredIndex,
             restoredSession.positionMs.coerceAtLeast(0),
         )
@@ -10222,7 +10255,7 @@ class MusicPlayer @Inject constructor(
                     val newIdx = saved.indexOf(restoredIndex).coerceAtLeast(0)
                     originalUnshuffledQueue = restoredSession.queue
                     restoredPlayer.setMediaItems(
-                        flattened.map(PlayableTrack::toMediaItem),
+                        flattened.map { newQueueItem(it) },
                         newIdx,
                         restoredSession.positionMs.coerceAtLeast(0),
                     )
@@ -10330,6 +10363,7 @@ class MusicPlayer @Inject constructor(
             current = current,
             queue = queue,
             currentIndex = player.currentMediaItemIndex.takeIf { player.mediaItemCount > 0 } ?: -1,
+            currentQueueEntryId = player.currentMediaItem?.manualQueueId(),
             sourceLabel = previous.sourceLabel,
             isEndlessQueue = discoverQueueActive || radioQueueActive,
             isPlaying = isPlayingState,
@@ -10601,6 +10635,7 @@ internal fun PlayableTrack.toMediaItem(resolved: MusicPlayer.ResolvedStream? = n
         }
     } else if (!videoId.isNullOrBlank()) {
         Uri.Builder().scheme("lastwave").authority("youtube").appendPath(videoId)
+            .apply { if (startInVideoMode) appendQueryParameter("startInVideoMode", "true") }
             .appendQueryParameter("title", title)
             .appendQueryParameter("artist", artist)
             .build()
@@ -10644,6 +10679,7 @@ internal fun PlayableTrack.toMediaItem(resolved: MusicPlayer.ResolvedStream? = n
                         putString("mediaType", mediaType.name)
                         showId?.takeIf { it.isNotBlank() }?.let { putString("showId", it) }
                         if (isExplicit) putBoolean("isExplicit", true)
+                        if (startInVideoMode) putBoolean("startInVideoMode", true)
                     }
                 )
                 .build(),
@@ -10737,6 +10773,7 @@ internal fun MediaItem.toPlayableTrack(): PlayableTrack {
         showId = mediaMetadata.extras?.getString("showId"),
         trackNumber = mediaMetadata.trackNumber ?: mediaMetadata.extras?.getInt("trackNumber")?.takeIf { it > 0 },
         isExplicit = mediaMetadata.extras?.getBoolean("isExplicit") == true,
+        startInVideoMode = mediaMetadata.extras?.getBoolean("startInVideoMode") == true,
     )
 }
 
