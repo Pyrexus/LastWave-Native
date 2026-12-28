@@ -3,6 +3,7 @@ package com.lastwave.app.playback
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.google.common.truth.Truth.assertThat
@@ -10,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import io.mockk.verifyOrder
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -256,5 +258,246 @@ class NativeProcessingAudioSinkFallbackTest {
 
         assertThat(sink.handleBuffer(pcmFloat, 0L, 1)).isTrue()
         assertThat(configuredRates).containsExactly(192_000, 96_000).inOrder()
+    }
+
+    @Test
+    fun `internal output opens only after the regular AudioTrack is released`() {
+        val fallback = normalSpeedSink()
+        var mixerHoldsSlot = true
+        every { fallback.flush() } answers { mixerHoldsSlot = false }
+        val internal = internalOutput { !mixerHoldsSlot }
+
+        val sink = NativeProcessingAudioSink(mockk(relaxed = true), fallback, unavailableProcessor(), internalDirect = internal)
+        sink.syncInternalDirect(true)
+        sink.configure(rawFormat(channels = 2, sampleRate = 44_100), 0, null)
+
+        assertThat(sink.isInternalDirectActive()).isTrue()
+    }
+
+    @Test
+    fun `a refused internal output keeps playing normally and is tried again on the next song`() {
+        val fallback = normalSpeedSink()
+        var free = false
+        val internal = internalOutput { free }
+        val flac = rawFormat(channels = 2, sampleRate = 44_100)
+
+        val sink = NativeProcessingAudioSink(mockk(relaxed = true), fallback, unavailableProcessor(), internalDirect = internal)
+        sink.syncInternalDirect(true)
+        sink.play()
+        sink.configure(flac, 0, null)
+
+        assertThat(sink.isInternalDirectActive()).isFalse()
+        verifyOrder {
+            fallback.pause()
+            fallback.configure(flac, 0, null)
+            fallback.play()
+        }
+
+        free = true
+        sink.configure(flac, 0, null)
+        assertThat(sink.isInternalDirectActive()).isTrue()
+    }
+
+    @Test
+    fun `releasing exclusive USB while paused does not open Android AudioTrack or InternalDirect and resume reclaims cleanly`() {
+        val enhanced = normalSpeedSink()
+        val fallback = normalSpeedSink()
+        val internal = internalOutput { true }
+        var awaitingTeardown = false
+        val usb = mockk<ExclusiveUsbOutput>(relaxed = true) {
+            every { canOpen() } returns true
+            every { configure(any(), any(), any(), any()) } returns true
+            every { currentRateHz() } returns 44_100
+            every { isAwaitingTeardown(any()) } answers { awaitingTeardown }
+            every { isPaused() } returns false
+            every { write(any(), any(), any()) } answers {
+                val buf = firstArg<ByteBuffer>()
+                buf.position(buf.limit())
+                true
+            }
+        }
+        val flac = rawFormat(channels = 2, sampleRate = 44_100)
+        val sink = NativeProcessingAudioSink(
+            enhancedDelegate = enhanced,
+            fallbackDelegate = fallback,
+            processor = unavailableProcessor(),
+            exclusiveUsb = usb,
+            internalDirect = internal,
+        )
+
+        // Start playing on Exclusive USB.
+        sink.syncExclusiveUsb(true)
+        sink.syncInternalDirect(true)
+        sink.configure(flac, 0, null)
+        sink.play()
+        assertThat(sink.isExclusiveUsbActive()).isTrue()
+
+        // Pause playback, then 5s later USB Exclusive is handed back to Android.
+        sink.pause()
+        awaitingTeardown = true
+        sink.syncExclusiveUsb(false)
+        assertThat(sink.isExclusiveUsbActive()).isFalse()
+
+        // Even after teardown finishes while still paused, handleBuffer must NOT open
+        // Android AudioTrack or InternalDirect on a paused player.
+        val pcm = ByteBuffer.allocateDirect(16).order(ByteOrder.LITTLE_ENDIAN)
+        assertThat(sink.handleBuffer(pcm, 0L, 1)).isFalse()
+        awaitingTeardown = false
+        assertThat(sink.handleBuffer(pcm, 0L, 1)).isFalse()
+
+        verify(exactly = 0) { fallback.configure(any(), any(), any()) }
+        verify(exactly = 0) { enhanced.configure(any(), any(), any()) }
+        verify(exactly = 0) { fallback.play() }
+        verify(exactly = 0) { enhanced.play() }
+        verify(exactly = 0) { internal.configure(any(), any(), any()) }
+
+        // User taps Play: MusicPlayer re-arms Exclusive USB synchronously before play().
+        sink.syncExclusiveUsb(true)
+        sink.play()
+        assertThat(sink.isExclusiveUsbActive()).isTrue()
+        assertThat(sink.handleBuffer(pcm, 0L, 1)).isTrue()
+
+        // Android AudioTrack was NEVER configured or started across the entire pause/resume cycle.
+        verify(exactly = 0) { fallback.configure(any(), any(), any()) }
+        verify(exactly = 0) { enhanced.configure(any(), any(), any()) }
+        verify(exactly = 0) { fallback.play() }
+        verify(exactly = 0) { enhanced.play() }
+        verify(exactly = 2) { usb.configure(flac, null, null, false) }
+    }
+
+    @Test
+    fun `internal direct does not open while exclusive USB is still tearing down`() {
+        val enhanced = normalSpeedSink()
+        val fallback = normalSpeedSink()
+        val internal = internalOutput { true }
+        var awaitingTeardown = false
+        val usb = mockk<ExclusiveUsbOutput>(relaxed = true) {
+            every { canOpen() } returns true
+            every { configure(any(), any(), any(), any()) } returns true
+            every { currentRateHz() } returns 48_000
+            every { isAwaitingTeardown(any()) } answers { awaitingTeardown }
+        }
+        val format = rawFormat(channels = 2, sampleRate = 48_000)
+        val sink = NativeProcessingAudioSink(
+            enhancedDelegate = enhanced,
+            fallbackDelegate = fallback,
+            processor = unavailableProcessor(),
+            exclusiveUsb = usb,
+            internalDirect = internal,
+        )
+
+        sink.syncExclusiveUsb(true)
+        sink.syncInternalDirect(true)
+        sink.configure(format, 0, null)
+        sink.play()
+        assertThat(sink.isExclusiveUsbActive()).isTrue()
+
+        // User disables Exclusive USB while playing: teardown is in flight.
+        awaitingTeardown = true
+        sink.syncExclusiveUsb(false)
+
+        val pcm = ByteBuffer.allocateDirect(16).order(ByteOrder.LITTLE_ENDIAN)
+        assertThat(sink.handleBuffer(pcm, 0L, 1)).isFalse()
+        verify(exactly = 0) { internal.configure(any(), any(), any()) }
+        verify(exactly = 0) { fallback.configure(any(), any(), any()) }
+
+        // Once teardown completes, playback resumes on InternalDirect cleanly.
+        awaitingTeardown = false
+        every { internal.isAlive() } returns true
+        every { internal.write(any(), any(), any(), any()) } answers {
+            val buf = firstArg<ByteBuffer>()
+            buf.position(buf.limit())
+            true
+        }
+        assertThat(sink.handleBuffer(pcm, 0L, 1)).isTrue()
+        assertThat(sink.isInternalDirectActive()).isTrue()
+        verify(exactly = 1) { internal.configure(format, null, any()) }
+    }
+
+    @Test
+    fun `toggling exclusive USB off while paused configures Android only when playback resumes`() {
+        val enhanced = normalSpeedSink()
+        val fallback = normalSpeedSink()
+        var awaitingTeardown = false
+        val usb = mockk<ExclusiveUsbOutput>(relaxed = true) {
+            every { canOpen() } returns true
+            every { configure(any(), any(), any(), any()) } returns true
+            every { currentRateHz() } returns 48_000
+            every { isAwaitingTeardown(any()) } answers { awaitingTeardown }
+        }
+        val format = rawFormat(channels = 2, sampleRate = 48_000)
+        val sink = NativeProcessingAudioSink(
+            enhancedDelegate = enhanced,
+            fallbackDelegate = fallback,
+            processor = unavailableProcessor(),
+            exclusiveUsb = usb,
+        )
+
+        sink.syncExclusiveUsb(true)
+        sink.configure(format, 0, null)
+        sink.play()
+        sink.pause()
+
+        // Toggle Exclusive USB off while paused.
+        awaitingTeardown = true
+        sink.syncExclusiveUsb(false)
+        awaitingTeardown = false
+
+        val pcm = ByteBuffer.allocateDirect(16).order(ByteOrder.LITTLE_ENDIAN)
+        assertThat(sink.handleBuffer(pcm, 0L, 1)).isFalse()
+        verify(exactly = 0) { fallback.configure(any(), any(), any()) }
+
+        // User taps Play with Exclusive USB still off -> Android fallback configures and plays.
+        sink.play()
+        verify(exactly = 1) { fallback.configure(format, 0, null) }
+        verify(exactly = 1) { fallback.play() }
+    }
+
+    @Test
+    fun `resuming an active internal direct track still plays even if exclusive USB was enabled mid-track`() {
+        val enhanced = normalSpeedSink()
+        val fallback = normalSpeedSink()
+        val internal = internalOutput { true }
+        val usb = mockk<ExclusiveUsbOutput>(relaxed = true) {
+            every { canOpen() } returns true
+            every { configure(any(), any(), any(), any()) } returns true
+            every { currentRateHz() } returns 48_000
+        }
+        val format = rawFormat(channels = 2, sampleRate = 48_000)
+        val sink = NativeProcessingAudioSink(
+            enhancedDelegate = enhanced,
+            fallbackDelegate = fallback,
+            processor = unavailableProcessor(),
+            exclusiveUsb = usb,
+            internalDirect = internal,
+        )
+
+        // Start playing on Internal Direct (Exclusive USB off).
+        sink.syncInternalDirect(true)
+        sink.configure(format, 0, null)
+        sink.play()
+        assertThat(sink.isInternalDirectActive()).isTrue()
+
+        // User enables Exclusive USB mid-track, then pauses and resumes before next track.
+        sink.syncExclusiveUsb(true)
+        sink.pause()
+        sink.play()
+
+        // Internal Direct must still resume instead of staying paused.
+        verify(exactly = 2) { internal.play() }
+        verify(exactly = 0) { usb.configure(any(), any(), any(), any()) }
+    }
+
+    private fun normalSpeedSink(): DefaultAudioSink = mockk(relaxed = true) {
+        every { playbackParameters } returns PlaybackParameters.DEFAULT
+    }
+
+    private fun internalOutput(slotFree: () -> Boolean): InternalDirectOutput = mockk(relaxed = true) {
+        every { configure(any(), any(), any()) } answers {
+            thirdArg<() -> Unit>().invoke()
+            slotFree()
+        }
+        every { requiresResampling() } returns false
+        every { play() } returns true
     }
 }

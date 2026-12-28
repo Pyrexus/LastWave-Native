@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.feed
 
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.activity.compose.BackHandler
 import com.lastwave.app.playback.toPlayableTrack
 import androidx.compose.material.icons.rounded.Download
@@ -277,14 +278,7 @@ internal fun HomeShelfCard(
                 content = {
                     itemsIndexed(
                         shelf.items,
-                        key = { _, item ->
-                            when (item) {
-                                is HomeShelfItem.Track -> "t_${item.track.videoId}"
-                                is HomeShelfItem.Playlist -> "p_${item.playlist.id}"
-                                is HomeShelfItem.PodcastEpisode -> "e_${item.videoId}"
-                                is HomeShelfItem.PodcastShow -> "s_${item.browseId}"
-                            }
-                        },
+                        key = { index, _ -> uniqueShelfItemKey(shelf.items, index) },
                         contentType = { _, item -> item::class.java.simpleName },
                     ) { _, shelfItem ->
                         Box(Modifier.animateItem()) {
@@ -435,7 +429,7 @@ internal fun PodcastGuestEmptyState(
         )
         Button(
             onClick = onLoginClick,
-            shape = RoundedCornerShape(20.dp),
+            shape = SkinCornerShape(20.dp),
         ) {
             Text("Log in to YouTube Music")
         }
@@ -509,7 +503,7 @@ internal fun SpotlightHeroCard(
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY),
     )
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = SkinCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         tonalElevation = 2.dp,
         modifier = Modifier
@@ -767,7 +761,7 @@ internal fun ArtistAvatarCard(
 @Composable
 internal fun HomeContainerSection(
     modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(0.dp),
+    shape: androidx.compose.ui.graphics.Shape = SkinCornerShape(0.dp),
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     Surface(
@@ -876,4 +870,17 @@ internal fun FeedSectionHeader(
             }
         }
     }
+}
+
+/** Lazy keys must be unique: a shelf can list the same video twice, which crashed the row. */
+internal fun uniqueShelfItemKey(items: List<HomeShelfItem>, index: Int): String {
+    val key = shelfItemKey(items[index])
+    return if (items.indexOfFirst { shelfItemKey(it) == key } == index) key else "${key}#$index"
+}
+
+private fun shelfItemKey(item: HomeShelfItem): String = when (item) {
+    is HomeShelfItem.Track -> "t_${item.track.videoId}"
+    is HomeShelfItem.Playlist -> "p_${item.playlist.id}"
+    is HomeShelfItem.PodcastEpisode -> "e_${item.videoId}"
+    is HomeShelfItem.PodcastShow -> "s_${item.browseId}"
 }

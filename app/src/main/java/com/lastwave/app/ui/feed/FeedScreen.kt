@@ -1,6 +1,8 @@
 package com.lastwave.app.ui.feed
 
-import androidx.activity.compose.BackHandler
+import com.lastwave.app.ui.skin.SkinCornerShape
+import com.lastwave.app.ui.skin.LocalSkinCorners
+import com.lastwave.app.ui.common.PredictiveBackScreen
 import com.lastwave.app.playback.toPlayableTrack
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -65,12 +67,11 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Whatshot
-import androidx.compose.material3.AlertDialog
+import com.lastwave.app.ui.skin.SkinAlertDialog as AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -147,6 +148,9 @@ import com.lastwave.app.util.ArtistHelper
 import com.lastwave.app.data.generate.GeneratedTrack
 import com.lastwave.app.data.local.HomeSection
 import com.lastwave.app.data.local.DEFAULT_SECTION_ORDER
+import com.lastwave.app.ui.settings.HOME_CHIPS_SECTION
+import com.lastwave.app.ui.settings.areAllHomeSectionsHidden
+import com.lastwave.app.ui.settings.shouldRequestNextHomePage
 import com.lastwave.app.data.model.RecentTrack
 import com.lastwave.app.data.music.YouTubeMusicTrack
 import com.lastwave.app.data.music.HomeChip
@@ -158,6 +162,7 @@ import com.lastwave.app.ui.common.ExpressiveHeader
 import com.lastwave.app.ui.common.LastWaveBrand
 import com.lastwave.app.ui.common.ExpressiveGroupTrackRow
 import com.lastwave.app.ui.common.groupPositionFor
+import com.lastwave.app.ui.common.HeaderActionButton
 import com.lastwave.app.ui.common.HeaderActionIcon
 import com.lastwave.app.ui.common.TrackContextMenuSheet
 import com.lastwave.app.ui.common.TrackMiniTrayData
@@ -196,7 +201,6 @@ fun FeedScreen(
     onOpenGenres: () -> Unit = {},
     onOpenFeedPlaylist: (String) -> Unit,
     onOpenPlaylist: (Long) -> Unit = {},
-    onOpenGenerator: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onOpenNewReleases: () -> Unit = {},
     onOpenPodcasts: () -> Unit = {},
@@ -213,9 +217,6 @@ fun FeedScreen(
             .filterIsInstance<HomeShelfItem.Track>()
             .map { it.track }
             .toList()
-    }
-    BackHandler(enabled = state.selectedChip != null) {
-        viewModel.selectChip(null)
     }
     val discoveryTracks by viewModel.discoveryTracks.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -243,6 +244,12 @@ fun FeedScreen(
     val topGenres by viewModel.topGenres.collectAsStateWithLifecycle()
     val previewQueues by viewModel.previewQueues.collectAsStateWithLifecycle()
     fun isSectionVisible(section: HomeSection) = section.id !in hiddenSections
+    val allHiddenIds = remember(hiddenSections, ytHidden) {
+        hiddenSections + ytHidden.map { "yt:$it" }.toSet()
+    }
+    val allSectionsHidden = remember(allHiddenIds) {
+        areAllHomeSectionsHidden(allHiddenIds)
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val hasFeedContent = state.isChipActive || state.feedData.hasContent
     val showSynthetic = !state.isChipActive
@@ -304,9 +311,15 @@ fun FeedScreen(
             total > 0 && last >= total - 3
         }
     }
-    LaunchedEffect(shouldLoadMore, state.pagedShelves.size, state.chipShelves.size, musicRecommendations.size, state.chipContinuationToken, state.selectedChip, state.isChipLoading, state.isLoading, state.isRefreshing) {
+    LaunchedEffect(shouldLoadMore, allSectionsHidden, state.pagedShelves.size, state.chipShelves.size, musicRecommendations.size, state.chipContinuationToken, state.selectedChip, state.isChipLoading, state.isLoading, state.isRefreshing) {
         val prefetchMusic = state.isMusicChipActive && musicRecommendations.size < 28 && state.musicRequestCount < 24
-        if ((shouldLoadMore || prefetchMusic) && (!state.isLoading || state.isChipActive) && !state.isLoadingMore && !state.isRefreshing && !state.isChipLoading) {
+        val wantsNextPage = shouldRequestNextHomePage(
+            nearListEnd = shouldLoadMore,
+            prefetchMusic = prefetchMusic,
+            allSectionsHidden = allSectionsHidden,
+            isChipActive = state.isChipActive,
+        )
+        if (wantsNextPage && (!state.isLoading || state.isChipActive) && !state.isLoadingMore && !state.isRefreshing && !state.isChipLoading) {
             viewModel.loadMoreHomeShelves()
         }
     }
@@ -343,6 +356,12 @@ fun FeedScreen(
         }
     }
 
+    PredictiveBackScreen(
+        enabled = state.selectedChip != null,
+        backgroundColor = Color.Transparent,
+        resetKey = state.selectedChip,
+        onBack = { viewModel.selectChip(null) },
+    ) {
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -362,11 +381,13 @@ fun FeedScreen(
         // Without glass (or on the transparent Podcasts hero) the list keeps
         // starting below the header exactly as before.
         val feedGlass = com.lastwave.app.ui.theme.isLiquidGlassBackdropSupported() && !isPodcastsActive
-        val feedBackgroundColor = MaterialTheme.colorScheme.background
-        val feedBackdrop = com.lastwave.app.ui.theme.rememberLayerBackdrop {
-            drawRect(feedBackgroundColor)
-            drawContent()
-        }
+        val feedBackgroundColor = MaterialTheme.colorScheme.background.copy(alpha = 1f)
+        val feedBackdrop = if (feedGlass) {
+            com.lastwave.app.ui.theme.rememberLayerBackdrop {
+                drawRect(feedBackgroundColor)
+                drawContent()
+            }
+        } else null
         val useFeedGlass = feedGlass && feedBackdrop != null
         var topBarHeightPx by remember { androidx.compose.runtime.mutableIntStateOf(0) }
         val topBarHeight = with(androidx.compose.ui.platform.LocalDensity.current) { topBarHeightPx.toDp() }
@@ -436,10 +457,6 @@ fun FeedScreen(
                             }
                         }
                     }.distinctBy { it.name.trim().lowercase() }
-                }
-
-                val allHiddenIds = remember(hiddenSections, ytHidden) {
-                    hiddenSections + ytHidden.map { "yt:$it" }.toSet()
                 }
 
                 fun isShelfTitleHidden(title: String): Boolean {
@@ -551,13 +568,20 @@ fun FeedScreen(
                     completedFeed?.let(::feedNewReleases) ?: combinedNewReleases
                 }
 
-                val remainingNativeShelves = remember(state.feedData.nativeShelves, ytNewReleasesShelf, ytQuickPicksShelf, allHiddenIds, ytHidden) {
-                    state.feedData.nativeShelves.filter { shelf ->
-                        shelf !== ytNewReleasesShelf &&
-                            shelf !== ytQuickPicksShelf &&
-                            shelf.items.isNotEmpty() &&
-                            !isSectionIdHidden("yt:${shelf.title}") &&
-                            !isShelfTitleHidden(shelf.title)
+                val remainingNativeShelves = remember(
+                    state.feedData.nativeShelves, ytNewReleasesShelf, ytQuickPicksShelf,
+                    allHiddenIds, ytHidden, allSectionsHidden,
+                ) {
+                    if (allSectionsHidden) {
+                        emptyList()
+                    } else {
+                        state.feedData.nativeShelves.filter { shelf ->
+                            shelf !== ytNewReleasesShelf &&
+                                shelf !== ytQuickPicksShelf &&
+                                shelf.items.isNotEmpty() &&
+                                !isSectionIdHidden("yt:${shelf.title}") &&
+                                !isShelfTitleHidden(shelf.title)
+                        }
                     }
                 }
 
@@ -595,11 +619,9 @@ fun FeedScreen(
                     }
                 }
 
-                val displayTags = remember(topGenres, state.feedData.tasteTags) {
+                val displayTags = remember(topGenres) {
                     topGenres.ifEmpty {
-                        state.feedData.tasteTags.ifEmpty {
-                            listOf("Rock", "Indie", "Pop", "Electronic", "Hip-Hop", "R&B", "Synthwave", "Alternative")
-                        }
+                        listOf("Rock", "Indie", "Pop", "Electronic", "Hip-Hop", "R&B", "Synthwave", "Alternative")
                     }
                 }
                 var hasShownDiscovery by remember(state.feedData.userName, state.feedData.ytAccountName, state.feedData.isYtConnected) {
@@ -627,7 +649,6 @@ fun FeedScreen(
                         key == "trending_charts" || key == "charts" -> showSynthetic && state.feedData.charts.isNotEmpty()
                         key == "new_releases" -> showSynthetic && combinedNewReleases.isNotEmpty()
                         key == "podcast_shelf" || key == "podcasts" -> showSynthetic && podcastsEnabled && state.feedData.podcastShows.isNotEmpty()
-                        key == "moods_and_genres" -> true
                         key.startsWith("yt:") -> resolveNativeShelf(key) != null
                         else -> false
                     }
@@ -695,8 +716,10 @@ fun FeedScreen(
                     sections to winners.associateWith { key -> ytShelf(key)!! }
                 }
 
-                val visiblePagedShelfKeys = remember(state.pagedShelves, allHiddenIds, ytHidden, state.isChipActive) {
-                    if (state.isChipActive) emptyList()
+                val visiblePagedShelfKeys = remember(
+                    state.pagedShelves, allHiddenIds, ytHidden, state.isChipActive, allSectionsHidden,
+                ) {
+                    if (state.isChipActive || allSectionsHidden) emptyList()
                     else {
                         state.pagedShelves.mapIndexedNotNull { shelfIndex, shelf ->
                             val pagedKey = "yt:${shelf.title}"
@@ -711,15 +734,17 @@ fun FeedScreen(
                     state.pagedShelves.mapIndexed { index, shelf -> "paged_shelf_${index}_${shelf.title}" to shelf }.toMap()
                 }
                 val allContainerKeys = remember(orderedFeedSections, visiblePagedShelfKeys) {
-                    orderedFeedSections + visiblePagedShelfKeys
+                    (orderedFeedSections + visiblePagedShelfKeys).distinct()
                 }
 
                 val showInitialPlaceholders = showSynthetic && state.isFeedUpdating && state.feedData.lastUpdatedMillis == 0L
-                val isInfiniteRadioVisible = showSynthetic && (combinedQuickPicks.isNotEmpty() || showInitialPlaceholders)
+                val isHeroGreetingVisible = showSynthetic && !allSectionsHidden
+                val isInfiniteRadioVisible = showSynthetic && !allSectionsHidden &&
+                    (combinedQuickPicks.isNotEmpty() || showInitialPlaceholders)
                 val isQuickTilesVisible = showSynthetic && isSectionVisible(HomeSection.QUICK_TILES) &&
                     (quickTiles.isNotEmpty() || showInitialPlaceholders)
                 val hasSectionsBelowQuickTiles = allContainerKeys.isNotEmpty()
-                val quickTilesShape = RoundedCornerShape(
+                val quickTilesShape = SkinCornerShape(
                     topStart = if (isInfiniteRadioVisible) 0.dp else 28.dp,
                     topEnd = if (isInfiniteRadioVisible) 0.dp else 28.dp,
                     bottomStart = if (hasSectionsBelowQuickTiles) 0.dp else 28.dp,
@@ -728,10 +753,11 @@ fun FeedScreen(
 
                 val spotlightIndex = allContainerKeys.indexOf("spotlight_hero")
                 val hasPermanentContainerAbove = isQuickTilesVisible || isInfiniteRadioVisible
+                val skinCorners = LocalSkinCorners.current
                 val getContainerShape: (String) -> RoundedCornerShape = { key ->
                     val index = allContainerKeys.indexOf(key)
                     if (index == -1) {
-                        RoundedCornerShape(0.dp)
+                        skinCorners.single(0.dp)
                     } else {
                         val isFirst = index == 0
                         val isLast = index == allContainerKeys.size - 1
@@ -741,16 +767,11 @@ fun FeedScreen(
                         val topRadius = if ((isFirst && !hasPermanentContainerAbove) || isAfterSpotlight) 28.dp else 0.dp
                         val bottomRadius = if (isLast || isBeforeSpotlight) 28.dp else 0.dp
 
-                        RoundedCornerShape(
-                            topStart = topRadius,
-                            topEnd = topRadius,
-                            bottomStart = bottomRadius,
-                            bottomEnd = bottomRadius,
-                        )
+                        skinCorners.corners(topRadius, topRadius, bottomRadius, bottomRadius)
                     }
                 }
 
-                val hasAnyFeedSections = showSynthetic || allContainerKeys.isNotEmpty()
+                val hasAnyFeedSections = if (allSectionsHidden) false else showSynthetic || allContainerKeys.isNotEmpty()
 
                 LazyColumn(
                     state = listState,
@@ -825,7 +846,7 @@ fun FeedScreen(
                                     ) {
                                         ExpressiveInlineLoadingIndicator(size = 52.dp)
                                     }
-                                } else HomeContainerSection(shape = RoundedCornerShape(28.dp)) {
+                                } else HomeContainerSection(shape = SkinCornerShape(28.dp)) {
                                     Column(verticalArrangement = Arrangement.spacedBy(CardTokens.sectionGap)) {
                                         com.lastwave.app.ui.feed.cards.ShelfSquareSkeletonRow(
                                             cardWidth = com.lastwave.app.ui.feed.cards.rememberSquareCardWidth(),
@@ -862,26 +883,28 @@ fun FeedScreen(
                             ) { index, track ->
                                 ExpressiveGroupTrackRow(
                                     title = track.title,
+                                    isExplicit = track.isExplicit,
                                     subtitle = track.artist,
                                     position = groupPositionFor(index, musicRecommendations.size),
                                     onClick = { viewModel.playTracksQueue(musicRecommendations, index, "Music") },
                                     onLongClick = { miniTrayTrack = trackTray(track, "Music", viewModel::playTrack) },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 1.5.dp),
+                                    queueTrack = { track.toPlayableTrack() },
                                     leading = {
                                         ArtworkImage(
                                             name = track.title,
                                             artist = track.artist,
                                             embeddedUrl = track.artworkUrl,
                                             fallbackIcon = Icons.Rounded.MusicNote,
-                                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)),
+                                            modifier = Modifier.size(48.dp).clip(SkinCornerShape(12.dp)),
                                         )
                                     },
                                 )
                             }
                         } else if (state.chipShelves.isEmpty()) {
                             item(key = "chip_empty_state", contentType = "shelf") {
-                                HomeContainerSection(shape = RoundedCornerShape(28.dp)) {
+                                HomeContainerSection(shape = SkinCornerShape(28.dp)) {
                                     PodcastGuestEmptyState(
                                         onLoginClick = onOpenYouTubeLogin,
                                     )
@@ -892,7 +915,7 @@ fun FeedScreen(
                                 if (shelf.items.isEmpty()) continue
                                 item(key = "chip_shelf_${shelfIndex}_${shelf.title}", contentType = "shelf") {
                                     HomeContainerSection(
-                                        shape = RoundedCornerShape(
+                                        shape = SkinCornerShape(
                                             topStart = if (shelfIndex == 0) 28.dp else 0.dp,
                                             topEnd = if (shelfIndex == 0) 28.dp else 0.dp,
                                             bottomStart = if (shelfIndex == state.chipShelves.size - 1) 28.dp else 0.dp,
@@ -919,7 +942,7 @@ fun FeedScreen(
                             }
                         }
                     } else {
-                        if (showSynthetic) {
+                        if (isHeroGreetingVisible) {
                             item(key = "hero_greeting", contentType = "hero_greeting") {
                                 ExpressiveGreetingHeader(
                                     greeting = greeting,
@@ -951,6 +974,55 @@ fun FeedScreen(
                                         title = quickAccessTitle,
                                         onLongClick = { sectionMenuTarget = "quick_tiles" to quickAccessTitle },
                                     )
+                                    val ytNotice = when {
+                                        state.feedData.ytAuthExpired -> "YouTube Music sign-in expired. Sign in again to refresh history and likes."
+                                        state.feedData.ytHistoryError != null && state.feedData.ytLikedError != null ->
+                                            "Couldn't load YouTube Music history or liked songs."
+                                        state.feedData.ytHistoryError != null -> state.feedData.ytHistoryError
+                                        state.feedData.ytLikedError != null -> state.feedData.ytLikedError
+                                        else -> null
+                                    }
+                                    if (state.feedData.isYtConnected && ytNotice != null) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Surface(
+                                            shape = SkinCornerShape(14.dp),
+                                            color = if (state.feedData.ytAuthExpired) {
+                                                MaterialTheme.colorScheme.errorContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.secondaryContainer
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    text = ytNotice,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (state.feedData.ytAuthExpired) {
+                                                        MaterialTheme.colorScheme.onErrorContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                                    },
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                androidx.compose.material3.TextButton(
+                                                    onClick = {
+                                                        if (state.feedData.ytAuthExpired) onOpenYouTubeLogin()
+                                                        else viewModel.refresh()
+                                                    },
+                                                ) {
+                                                    Text(if (state.feedData.ytAuthExpired) "Sign in" else stringResource(R.string.fpd_retry))
+                                                }
+                                            }
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(12.dp))
                                     if (quickTiles.isEmpty()) QuickTilesLoadingSkeleton() else QuickTilesGrid(
                                         tiles = quickTiles,
@@ -966,7 +1038,6 @@ fun FeedScreen(
                                                         }
                                                     }
                                                 }
-                                                tile.collection == "mix" -> onOpenGenerator()
                                                 tile.collection == "my_mix" -> {
                                                     if (tile.playlistId != null) {
                                                         viewModel.playPlaylistById(tile.playlistId, tile.title)
@@ -1151,6 +1222,7 @@ fun FeedScreen(
                                                         album = track.album,
                                                         artworkUrl = track.artworkUrl,
                                                         videoId = track.videoId.takeIf(String::isNotBlank),
+                                                        isExplicit = track.isExplicit,
                                                         sourceLabel = "Home",
                                                         onPlay = { viewModel.playTrack(track, "Quick Picks") },
                                                     )
@@ -1187,6 +1259,7 @@ fun FeedScreen(
                                                                         album = track.album,
                                                                         artworkUrl = track.artworkUrl,
                                                                         videoId = track.videoId.takeIf(String::isNotBlank),
+                                                                        isExplicit = track.isExplicit,
                                                                         sourceLabel = "Home",
                                                                         onPlay = { viewModel.playTrack(track, section.title) },
                                                                     )
@@ -1227,6 +1300,7 @@ fun FeedScreen(
                                                                     album = track.album,
                                                                     artworkUrl = track.artworkUrl,
                                                                     videoId = track.videoId.takeIf(String::isNotBlank),
+                                                                    isExplicit = track.isExplicit,
                                                                     sourceLabel = "Home",
                                                                     onPlay = { viewModel.playTrack(track, "Fresh Finds") },
                                                                 )
@@ -1462,6 +1536,7 @@ fun FeedScreen(
                                                                 album = track.album,
                                                                 artworkUrl = track.artworkUrl,
                                                                 videoId = track.videoId.takeIf(String::isNotBlank),
+                                                                isExplicit = track.isExplicit,
                                                                 sourceLabel = "Home",
                                                                 onPlay = { viewModel.playTrack(track, "Top Charts") },
                                                             )
@@ -1547,16 +1622,6 @@ fun FeedScreen(
                                                         }
                                                     }
                                                 },
-                                            )
-                                        }
-                                    }
-                                }
-                                sectionKey == "moods_and_genres" -> {
-                                    feedSectionItem(key = "moods_and_genres", contentType = "moods_and_genres") {
-                                        HomeContainerSection(shape = getContainerShape("moods_and_genres")) {
-                                            val moodsTitle = stringResource(R.string.moods_title)
-                                            com.lastwave.app.ui.moods.HomeMoodsSection(
-                                                onLongClick = { sectionMenuTarget = "moods_and_genres" to moodsTitle },
                                             )
                                         }
                                     }
@@ -1659,7 +1724,7 @@ fun FeedScreen(
 
             // Glass header on top of the feed, with the pinned YTM chip row
             // under it in its original opaque style (not part of the glass).
-            val chipStripColor = MaterialTheme.colorScheme.background
+            val chipStripColor = MaterialTheme.colorScheme.background.copy(alpha = 1f)
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
@@ -1673,12 +1738,16 @@ fun FeedScreen(
                 backdrop = if (useFeedGlass) feedBackdrop else null,
                 actions = {
                     HeaderActionIcon(Icons.Rounded.Search, "Search", onOpenSearch)
-                    IconButton(onClick = onOpenSettings) {
+                    HeaderActionButton(
+                        label = stringResource(R.string.settings),
+                        onClick = onOpenSettings,
+                    ) {
                         com.lastwave.app.ui.home.ProfileAvatar(avatarUrl = state.avatarUrl, modifier = Modifier.size(38.dp))
                     }
                 },
             )
-            if (state.homeChips.isNotEmpty()) {
+            // An active filter keeps its chips, or there would be no way back to the full Home.
+            if (state.homeChips.isNotEmpty() && (HOME_CHIPS_SECTION !in hiddenSections || state.isChipActive)) {
                 // Page-coloured strip so the feed scrolling under the glass
                 // never shows through around the chips (looks as before).
                 Box(
@@ -1703,6 +1772,7 @@ fun FeedScreen(
                 .padding(bottom = FloatingNavDefaults.contentBottomPadding()),
         )
     }
+    }
 
 
     menuTrack?.let { track ->
@@ -1715,6 +1785,7 @@ fun FeedScreen(
                 album = track.album,
                 artworkUrl = track.artworkUrl,
                 videoId = track.videoId.takeIf(String::isNotBlank),
+                isExplicit = track.isExplicit,
             ),
             playbackSourceLabel = "Home",
             onDismiss = { menuTrack = null },
@@ -1732,7 +1803,7 @@ fun FeedScreen(
         val isPinned = key in pinnedHomeSections
         AlertDialog(
             onDismissRequest = { sectionMenuTarget = null },
-            shape = RoundedCornerShape(24.dp),
+            shape = SkinCornerShape(24.dp),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             title = {
                 Text(
@@ -1748,7 +1819,7 @@ fun FeedScreen(
                             viewModel.togglePinHomeSection(key)
                             sectionMenuTarget = null
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = SkinCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -1774,7 +1845,7 @@ fun FeedScreen(
                             viewModel.hideHomeSection(key)
                             sectionMenuTarget = null
                         },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = SkinCornerShape(12.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
                         modifier = Modifier.fillMaxWidth(),
                     ) {

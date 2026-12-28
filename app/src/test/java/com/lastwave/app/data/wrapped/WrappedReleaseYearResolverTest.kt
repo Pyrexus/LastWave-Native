@@ -84,7 +84,7 @@ class WrappedReleaseYearResolverTest {
 
         val itunes = mockk<ITunesSearchClient>(relaxed = true)
         // Compilation album from iTunes receives LOW confidence (excluded from calculation)
-        coEvery { itunes.searchBestMatch("Dreams", "Fleetwood Mac", any(), any()) } returns ITunesSong(
+        coEvery { itunes.searchBestMatch("Dreams", "Fleetwood Mac", any(), any(), any()) } returns ITunesSong(
             trackId = 1L,
             trackName = "Dreams",
             artistName = "Fleetwood Mac",
@@ -180,7 +180,7 @@ class WrappedReleaseYearResolverTest {
         coEvery { lbClient.lookupListenBrainzRecordingMbid(any(), any(), any()) } returns null
         coEvery { lbClient.searchMusicBrainzRecordingRelease(any(), any()) } returns null
         val itunes = mockk<ITunesSearchClient>(relaxed = true)
-        coEvery { itunes.searchBestMatch(any(), any(), any(), any()) } returns null
+        coEvery { itunes.searchBestMatch(any(), any(), any(), any(), any()) } returns null
 
         val yt = noOpInnerTube()
         coEvery { yt.searchAlbums("After Hours The Weeknd", any()) } returns listOf(
@@ -274,7 +274,7 @@ class WrappedReleaseYearResolverTest {
             ListenBrainzClient.MusicBrainzRecordingRelease("mb-dreams", "Dreams", "1977", "1977")
         coEvery { lbClient.searchMusicBrainzRecordingRelease("Silver Springs", "Fleetwood Mac") } returns null
         val itunes = mockk<ITunesSearchClient>(relaxed = true)
-        coEvery { itunes.searchBestMatch(any(), any(), any(), any()) } returns null
+        coEvery { itunes.searchBestMatch(any(), any(), any(), any(), any()) } returns null
 
         val yt = noOpInnerTube()
         coEvery { yt.searchAlbums("Greatest Hits 2018 Remaster Fleetwood Mac", any()) } returns listOf(
@@ -332,7 +332,7 @@ class WrappedReleaseYearResolverTest {
             null
         }
         val itunes = mockk<ITunesSearchClient>(relaxed = true)
-        coEvery { itunes.searchBestMatch(any(), any(), any(), any()) } returns null
+        coEvery { itunes.searchBestMatch(any(), any(), any(), any(), any()) } returns null
 
         val yt = noOpInnerTube()
         // Track with videoId resolves via /next -> fetchAlbumPage quickly
@@ -378,7 +378,7 @@ class WrappedReleaseYearResolverTest {
         coEvery { lbClient.lookupListenBrainzRecordingMbid(any(), any(), any()) } returns null
         coEvery { lbClient.searchMusicBrainzRecordingRelease(any(), any()) } returns null
         val itunes = mockk<ITunesSearchClient>(relaxed = true)
-        coEvery { itunes.searchBestMatch(any(), any(), any(), any()) } returns null
+        coEvery { itunes.searchBestMatch(any(), any(), any(), any(), any()) } returns null
 
         val yt = noOpInnerTube()
         coEvery { yt.searchAlbums("After Hours The Weeknd", any()) } returns listOf(
@@ -418,7 +418,8 @@ class WrappedReleaseYearResolverTest {
         val workerThreadName = "wrapped-release-year-worker"
         val callingThreads = mutableListOf<String>()
         coEvery { lbClient.searchMusicBrainzRecordingRelease(any(), any()) } coAnswers {
-            synchronized(callingThreads) { callingThreads += Thread.currentThread().name }
+            // Coroutine debug mode (on in tests) appends " @coroutine#N" to the thread name.
+            synchronized(callingThreads) { callingThreads += Thread.currentThread().name.substringBefore(" @") }
             ListenBrainzClient.MusicBrainzRecordingRelease("mb-1", "Song", "2015", null)
         }
         val worker = Executors.newSingleThreadExecutor { r -> Thread(r, workerThreadName) }.asCoroutineDispatcher()

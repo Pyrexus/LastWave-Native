@@ -2,6 +2,9 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.common.ExplicitTitle
+import com.lastwave.app.ui.common.explicitTitleWidth
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import com.lastwave.app.data.playlist.isLikedIn
@@ -454,16 +457,31 @@ internal fun MiniPlayer(
     val windowActive = rememberPlayerWindowActive()
     // Haptics for every mini-player control and swipe gesture.
     val miniHaptic = LocalHapticFeedback.current
+    val rawOnToggle by rememberUpdatedState(onToggle)
+    val rawOnNext by rememberUpdatedState(onNext)
+    val rawOnPrevious by rememberUpdatedState(onPrevious)
+    val rawOnExpand by rememberUpdatedState(onExpand)
+    val rawOnClose by rememberUpdatedState(onClose)
     @Suppress("NAME_SHADOWING")
-    val onToggle: () -> Unit = { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); onToggle() }
+    val onToggle: () -> Unit = remember(miniHaptic) {
+        { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); rawOnToggle() }
+    }
     @Suppress("NAME_SHADOWING")
-    val onNext: () -> Unit = { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); onNext() }
+    val onNext: () -> Unit = remember(miniHaptic) {
+        { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); rawOnNext() }
+    }
     @Suppress("NAME_SHADOWING")
-    val onPrevious: () -> Unit = { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); onPrevious() }
+    val onPrevious: () -> Unit = remember(miniHaptic) {
+        { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); rawOnPrevious() }
+    }
     @Suppress("NAME_SHADOWING")
-    val onExpand: () -> Unit = { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); onExpand() }
+    val onExpand: () -> Unit = remember(miniHaptic) {
+        { miniHaptic.performHapticFeedback(HapticFeedbackType.ContextClick); rawOnExpand() }
+    }
     @Suppress("NAME_SHADOWING")
-    val onClose: () -> Unit = { miniHaptic.performHapticFeedback(HapticFeedbackType.GestureEnd); onClose() }
+    val onClose: () -> Unit = remember(miniHaptic) {
+        { miniHaptic.performHapticFeedback(HapticFeedbackType.GestureEnd); rawOnClose() }
+    }
     val latestOnExpand by rememberUpdatedState(onExpand)
     val latestOnPrevious by rememberUpdatedState(onPrevious)
     val latestOnNext by rememberUpdatedState(onNext)
@@ -471,7 +489,9 @@ internal fun MiniPlayer(
     // MiniPlayer: single glass card sampling sibling feed content.
     // Luminance loop (5x5 avg, 0.3..0.8, tween 500, 1s).
     val liquidGlass = LocalLiquidGlass.current
-    val isGlass = liquidGlass && isLiquidGlassBackdropSupported() && backdrop != null
+    val skin = com.lastwave.app.ui.skin.LocalSkin.current
+    val skinMini = skin?.mini
+    val isGlass = skinMini == null && liquidGlass && isLiquidGlassBackdropSupported() && backdrop != null
     val luminance = 0.5f // Fixed luminance to avoid heavy GPU readback which causes stuttering
     val barInteraction = remember { MutableInteractionSource() }
     // Drag offsets live in Animatables read only in the graphicsLayer below, so a drag
@@ -486,7 +506,7 @@ internal fun MiniPlayer(
     val density = LocalDensity.current
     val swipeThresholds = remember(density) { miniPlayerSwipeThresholds(density) }
     val isTablet = isTabletOrWideScreen()
-    val shape = if (edgeToEdge && !isTablet) RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp) else RoundedCornerShape(100)
+    val shape = if (edgeToEdge && !isTablet) SkinCornerShape(topStart = 32.dp, topEnd = 32.dp) else SkinCornerShape(100)
     val positionedModifier = if (isGlass && edgeToEdge && !isTablet) {
         modifier.fillMaxWidth()
     } else {
@@ -494,7 +514,7 @@ internal fun MiniPlayer(
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
             )
-            .padding(horizontal = 14.dp)
+            .padding(horizontal = (skinMini?.margin ?: 14f).dp)
             .padding(bottom = if (isTablet && edgeToEdge) 14.dp else bottomPadding)
             .widthIn(max = 680.dp)
             .fillMaxWidth()
@@ -597,7 +617,25 @@ internal fun MiniPlayer(
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (isGlass) {
+        if (skin != null && skinMini != null) {
+            com.lastwave.app.ui.skin.SkinMiniPlayer(
+                skin = skin,
+                spec = skinMini,
+                track = track,
+                state = state,
+                progressState = progressState,
+                onToggle = onToggle,
+                onPrevious = onPrevious,
+                onNext = onNext,
+                onExpand = onExpand,
+                backdrop = backdrop,
+                compactProgress = compactProgress,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .collapseHeight(skinMini.height.dp, minOf(skinMini.height, 56f).dp, compactProgress)
+                    .clickable(interactionSource = barInteraction, indication = null, onClick = onExpand),
+            )
+        } else if (isGlass) {
             Surface(
                 shape = shape,
                 // Transparent card when glass (glass draws scrim), 95% primaryContainer otherwise to match theme color.
@@ -643,15 +681,17 @@ internal fun MiniPlayer(
                         val miniArtistColor = if (LocalIsDarkTheme.current) Color.White.copy(alpha = 0.7f)
                             else Color.Black.copy(alpha = 0.7f)
                         Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                            Text(
-                                track.title,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = miniTitleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth().playingMarquee(state.isPlaying && windowActive),
-                            )
+                            ExplicitTitle(track.isExplicit, tagColor = miniArtistColor) {
+                                Text(
+                                    track.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = miniTitleColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.explicitTitleWidth(track.isExplicit).playingMarquee(state.isPlaying && windowActive),
+                                )
+                            }
                             Text(
                                 track.artist,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -764,16 +804,18 @@ internal fun MiniPlayer(
                             .padding(horizontal = 12.dp),
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            text = track.title,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.2).sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().playingMarquee(state.isPlaying && windowActive),
-                        )
+                        ExplicitTitle(track.isExplicit, tagColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                            Text(
+                                text = track.title,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.2).sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.explicitTitleWidth(track.isExplicit).playingMarquee(state.isPlaying && windowActive),
+                            )
+                        }
                         Spacer(Modifier.height(1.dp))
                         Text(
                             text = track.artist,
@@ -793,7 +835,7 @@ internal fun MiniPlayer(
                     ) {
                         Surface(
                             onClick = onToggle,
-                            shape = RoundedCornerShape(percent = m3PlayPauseCornerPercent),
+                            shape = SkinCornerShape(percent = m3PlayPauseCornerPercent),
                             color = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.fillMaxSize(),

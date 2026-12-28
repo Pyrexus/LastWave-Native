@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.splashscreen.SplashScreenViewProvider
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,6 +78,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                 runCatching { trackDownloadManager.get().restoreDownloadsAfterReinstall() }
             }
         }
+        com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
     }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -174,23 +177,6 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                 ),
             )
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            runCatching {
-                val currentDisplay = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    display
-                } else {
-                    @Suppress("DEPRECATION")
-                    windowManager.defaultDisplay
-                }
-                val modes = currentDisplay?.supportedModes
-                val maxRefreshMode = modes?.maxByOrNull { it.refreshRate }
-                if (maxRefreshMode != null && maxRefreshMode.refreshRate > 60f) {
-                    val params = window.attributes
-                    params.preferredDisplayModeId = maxRefreshMode.modeId
-                    window.attributes = params
-                }
-            }
-        }
         if (restoredState == null) {
             val needsNotificationPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -206,11 +192,16 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
             }
         }
 
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { musicPlayer.get().desktop.keepSynced() }
+        }
+
         setContent {
             val themeViewModel: ThemeViewModel = hiltViewModel()
             val themeState by themeViewModel.uiState.collectAsStateWithLifecycle()
+            val skins by themeViewModel.skins.collectAsStateWithLifecycle()
 
-            LastWaveTheme(themeState = themeState) {
+            LastWaveTheme(themeState = themeState, skins = skins) {
                 val currentConfig = androidx.compose.ui.platform.LocalViewConfiguration.current
                 val customViewConfig = androidx.compose.runtime.remember(currentConfig) {
                     object : androidx.compose.ui.platform.ViewConfiguration by currentConfig {
@@ -225,8 +216,11 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                 ) {
                     val navController = rememberNavController()
                     val backStackEntry by navController.currentBackStackEntryAsState()
+                    val visibleEntries by navController.visibleEntries.collectAsStateWithLifecycle()
                     val currentRoute = backStackEntry?.destination?.route
-                    val hasBottomNavigation = currentRoute == Screen.MainShell.route && !themeState.hideNavTabs
+                    val hasBottomNavigation = currentRoute == Screen.MainShell.route &&
+                        !com.lastwave.app.ui.theme.LocalHideNavTabs.current &&
+                        visibleEntries.none { it.destination.route != Screen.MainShell.route }
                     val isJamScreen = currentRoute == Screen.Jam.route || currentRoute?.startsWith("jam") == true
                     val isWrappedScreen = currentRoute == Screen.Wrapped.route
 
@@ -258,6 +252,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
                             if (!launchBrandVisible()) {
                                 com.lastwave.app.ui.update.AppUpdateDialogHost()
                             }
+                            com.lastwave.app.ui.skin.SkinIntro(com.lastwave.app.ui.skin.LocalSkin.current, ready = !launchBrandVisible())
                         }
                     }
                 }
@@ -449,13 +444,17 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
         if (hasPromptedAudioThisSession) return
         hasPromptedAudioThisSession = true
 
-        if (com.lastwave.app.data.download.TrackDownloadManager.isDownloadsScanned(this)) return
+        if (com.lastwave.app.data.download.TrackDownloadManager.isDownloadsScanned(this)) {
+            com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
+            return
+        }
 
         val requiredPermission = com.lastwave.app.data.download.TrackDownloadManager.getRequiredAudioPermission()
         if (checkSelfPermission(requiredPermission) == PackageManager.PERMISSION_GRANTED) {
             lifecycleScope.launch(Dispatchers.IO) {
                 runCatching { trackDownloadManager.get().restoreDownloadsAfterReinstall() }
             }
+            com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
             return
         }
 
@@ -463,6 +462,7 @@ open class MainShellActivity : androidx.fragment.app.FragmentActivity() {
             audioPermissionLauncher.launch(requiredPermission)
         }.onFailure {
             android.util.Log.w(STARTUP_TAG, "Audio permission request skipped", it)
+            com.lastwave.app.util.BatteryOptimizationHelper.requestUnrestrictedOnce(this)
         }
     }
 

@@ -1,5 +1,9 @@
 package com.lastwave.app.ui.settings
 
+import com.lastwave.app.ui.skin.LocalSettingLock
+import androidx.compose.runtime.ReadOnlyComposable
+import com.lastwave.app.ui.skin.SkinCard
+import com.lastwave.app.ui.skin.SkinCornerShape
 import androidx.compose.material3.HorizontalDivider
 
 import androidx.activity.compose.BackHandler
@@ -125,7 +129,6 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Waves
 import com.lastwave.app.data.local.LyricsProvider
-import com.lastwave.app.data.local.RecommendationSource
 import com.lastwave.app.ui.player.LyricsOffsetDialog
 import com.lastwave.app.ui.player.LyricsSizeDialog
 import androidx.compose.material.icons.rounded.FormatSize
@@ -191,6 +194,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -278,8 +282,8 @@ data class SettingDetailInfo(
 val LocalSettingDetailViewer = staticCompositionLocalOf<((SettingDetailInfo) -> Unit)?> { null }
 
 // -- Expressive shape scale used only within this screen --
-internal val CardOuterShape = RoundedCornerShape(22.dp)
-internal val IconBadgeShape = RoundedCornerShape(14.dp)
+internal val CardOuterShape @Composable @ReadOnlyComposable get() = SkinCornerShape(22.dp)
+internal val IconBadgeShape @Composable @ReadOnlyComposable get() = SkinCornerShape(14.dp)
 
 /** Where a row sits within a visually-connected group of settings rows —
  *  drives per-row corner radii so a multi-row group reads as one premium
@@ -291,14 +295,16 @@ internal val GROUP_OUTER_RADIUS = 22.dp
 internal val GROUP_INNER_RADIUS = 6.dp
 internal val GROUP_GAP = 2.dp
 
+@Composable
+@ReadOnlyComposable
 internal fun groupShape(position: GroupPosition): RoundedCornerShape = when (position) {
-    GroupPosition.SINGLE -> RoundedCornerShape(GROUP_OUTER_RADIUS)
-    GroupPosition.TOP -> RoundedCornerShape(
+    GroupPosition.SINGLE -> SkinCornerShape(GROUP_OUTER_RADIUS)
+    GroupPosition.TOP -> SkinCornerShape(
         topStart = GROUP_OUTER_RADIUS, topEnd = GROUP_OUTER_RADIUS,
         bottomStart = GROUP_INNER_RADIUS, bottomEnd = GROUP_INNER_RADIUS,
     )
-    GroupPosition.MIDDLE -> RoundedCornerShape(GROUP_INNER_RADIUS)
-    GroupPosition.BOTTOM -> RoundedCornerShape(
+    GroupPosition.MIDDLE -> SkinCornerShape(GROUP_INNER_RADIUS)
+    GroupPosition.BOTTOM -> SkinCornerShape(
         topStart = GROUP_INNER_RADIUS, topEnd = GROUP_INNER_RADIUS,
         bottomStart = GROUP_OUTER_RADIUS, bottomEnd = GROUP_OUTER_RADIUS,
     )
@@ -329,14 +335,14 @@ internal fun SettingsGroup(rowCount: Int, content: @Composable (index: Int, posi
 /** Small tap-scale used across the row-style cards on this screen for a
  *  softer, springier press response than the plain ripple alone gives. */
 @Composable
-internal fun rememberPressScale(interactionSource: MutableInteractionSource): Float {
+internal fun rememberPressScale(interactionSource: MutableInteractionSource): State<Float> {
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    // Returned as State so callers read it inside graphicsLayer, not in composition.
+    return animateFloatAsState(
         targetValue = if (pressed) 0.97f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "pressScale",
     )
-    return scale
 }
 
 @Composable
@@ -414,8 +420,13 @@ internal fun SettingsToggleCard(
     enabled: Boolean = true,
     isHighlighted: Boolean = false,
 ) {
+    val lock = LocalSettingLock.current
+    @Suppress("NAME_SHADOWING")
+    val enabled = enabled && lock == null
+    @Suppress("NAME_SHADOWING")
+    val subtitle = lock ?: subtitle
     val interactionSource = remember { MutableInteractionSource() }
-    val scale = rememberPressScale(interactionSource)
+    val scale by rememberPressScale(interactionSource)
     val shape = groupShape(position)
     val haptic = LocalHapticFeedback.current
     val detailViewer = LocalSettingDetailViewer.current
@@ -425,7 +436,7 @@ internal fun SettingsToggleCard(
         onCheckedChange(value)
     }
 
-    Card(
+    SkinCard(
         shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainer,
@@ -510,8 +521,13 @@ internal fun SettingsToggleCard(
     enabled: Boolean = true,
     isHighlighted: Boolean = false,
 ) {
+    val lock = LocalSettingLock.current
+    @Suppress("NAME_SHADOWING")
+    val enabled = enabled && lock == null
+    @Suppress("NAME_SHADOWING")
+    val subtitle = lock ?: subtitle
     val interactionSource = remember { MutableInteractionSource() }
-    val scale = rememberPressScale(interactionSource)
+    val scale by rememberPressScale(interactionSource)
     val shape = groupShape(position)
     val haptic = LocalHapticFeedback.current
     val detailViewer = LocalSettingDetailViewer.current
@@ -521,7 +537,7 @@ internal fun SettingsToggleCard(
         onCheckedChange(value)
     }
 
-    Card(
+    SkinCard(
         shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainer,
@@ -607,8 +623,12 @@ internal fun SettingsActionCard(
     detailDescription: String? = null,
     progress: com.lastwave.app.data.playlist.MatchProgress? = null,
 ) {
+    val lock = LocalSettingLock.current
+    val enabled = lock == null
+    @Suppress("NAME_SHADOWING")
+    val subtitle = lock ?: subtitle
     val interactionSource = remember { MutableInteractionSource() }
-    val scale = rememberPressScale(interactionSource)
+    val scale by rememberPressScale(interactionSource)
     val titleColor = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     val shape = groupShape(position)
 
@@ -621,7 +641,7 @@ internal fun SettingsActionCard(
         }
     } else null
 
-    Card(
+    SkinCard(
         shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceContainer
@@ -638,13 +658,14 @@ internal fun SettingsActionCard(
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
+                enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
                 onLongClick = showDetails,
             ),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBadge(

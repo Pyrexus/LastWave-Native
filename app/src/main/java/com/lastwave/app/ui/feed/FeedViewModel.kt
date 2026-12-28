@@ -210,6 +210,7 @@ class FeedViewModel @Inject constructor(
     private var musicSession: MusicRecommendationSession? = null
     private var requestGeneration: Long = 0L
     private var lastLoadedMillis: Long = 0L
+    private var previousYtScopeKey: String? = null
 
     init {
         loadDiscovery()
@@ -229,6 +230,18 @@ class FeedViewModel @Inject constructor(
                 connection to session.username
             }.distinctUntilChanged().collect { (connection, username) ->
                 feedJob?.cancel()
+                chipJob?.cancel()
+                loadMoreJob?.cancel()
+                requestGeneration++
+                lastLoadedMillis = 0L
+                val currentScopeKey = connection.accountScopeKey()
+                val leftPreviousAccount = !previousYtScopeKey.isNullOrEmpty() &&
+                    previousYtScopeKey != currentScopeKey
+                previousYtScopeKey = currentScopeKey
+                if (leftPreviousAccount) {
+                    repository.clearAccountCache()
+                    tasteProfileProvider.invalidate()
+                }
                 val cached = repository.getCachedFeed(username.takeIf(String::isNotBlank), connection)
                 val ytPhoto = connection.photoUrl?.takeIf { connection.isConnected && it.isNotBlank() }
                 _uiState.update { current ->
@@ -238,15 +251,28 @@ class FeedViewModel @Inject constructor(
                         feedData = cached ?: FeedData(
                             isYtConnected = connection.isConnected,
                             ytAccountName = connection.accountName.takeIf { connection.isConnected },
+                            ytAccountScopeKey = connection.accountScopeKey(),
                         ),
+                        pagedShelves = emptyList(),
+                        selectedChip = null,
+                        chipShelves = emptyList(),
+                        chipContinuationToken = null,
+                        chipBackgroundUrl = null,
+                        isChipLoading = false,
+                        isLoadingMore = false,
                         lastCompletedFeed = cached,
                         defaultContinuationToken = cached?.homeContinuationToken,
                     )
                 }
-                if (connection.isConnected && connection.photoUrl.isNullOrBlank()) {
+                if (connection.isConnected && (
+                        connection.photoUrl.isNullOrBlank() ||
+                            connection.accountName == YtMusicAuthManager.PLACEHOLDER_ACCOUNT_NAME
+                        )
+                ) {
                     launch(Dispatchers.IO) {
-                        val info = runCatching { innerTube.fetchAccountInfo() }.getOrNull()
-                        if (info != null && !info.photoUrl.isNullOrBlank() && ytAuth.connection.value == connection) {
+                        val result = innerTube.fetchAccountInfoResult(connection)
+                        val info = (result as? com.lastwave.app.data.music.YtFetchResult.Success)?.data
+                        if (info != null && ytAuth.connection.value == connection) {
                             ytAuth.updateAccountIdentity(info.accountName, info.channelHandle, info.photoUrl)
                         }
                     }
@@ -564,6 +590,7 @@ class FeedViewModel @Inject constructor(
                 if (requestGeneration != currentGen || _uiState.value.selectedChip != activeChip) return@launch
 
                 if (session != null) rememberMusicRecommendations(nextPage.shelves)
+                repository.rememberPagedShelves(nextPage.shelves)
                 _uiState.update { current ->
                     if (isChipActive) {
                         if (session != null) {
@@ -748,6 +775,7 @@ class FeedViewModel @Inject constructor(
         album = album,
         artworkUrl = artworkUrl,
         videoId = youtubeVideoIdOrNull(),
+        isExplicit = isExplicit,
     )
 
     fun enqueueTracks(tracks: List<YouTubeMusicTrack>, @Suppress("UNUSED_PARAMETER") sourceLabel: String = "Feed") {
@@ -993,6 +1021,7 @@ class FeedViewModel @Inject constructor(
         artworkUrl = artworkUrl,
         videoId = videoId.takeIf(String::isNotBlank),
         durationMs = durationSeconds?.takeIf { it > 0 }?.times(1_000L),
+        isExplicit = isExplicit,
     )
 
     private companion object {

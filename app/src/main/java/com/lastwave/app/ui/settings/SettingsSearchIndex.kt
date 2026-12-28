@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.SurroundSound
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
@@ -411,6 +412,22 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "audio.release_notifications",
+                    title = "New music releases",
+                    subtitle = "Fresh music from your YouTube Music new releases feed",
+                    keywords = listOf(
+                        "notification", "notifications", "new releases", "release alerts", "alerts"
+                    ),
+                    icon = Icons.Rounded.NotificationsActive,
+                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    parentTab = SettingsTab.AUDIO,
+                    section = "Audio & Playback",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "audio.download_lyrics",
                     title = "Download Lyrics",
                     subtitle = "Save .lrc companion files & embed lyrics in downloaded tracks",
@@ -561,6 +578,50 @@ object SettingsSearchIndex {
                     type = EntryType.TOGGLE,
                 )
             )
+            add(
+                SettingsEntry(
+                    id = "audio.spatialisation",
+                    title = "Spatialisation",
+                    subtitle = "Music opens up around you while voices stay in front",
+                    keywords = listOf("spatial", "surround", "3d audio", "8d audio", "wide", "stereo", "headphones", "immersive"),
+                    icon = Icons.Rounded.SurroundSound,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.AUDIO,
+                    section = "Output & Loudness",
+                    type = EntryType.TOGGLE,
+                )
+            )
+
+            add(
+                SettingsEntry(
+                    id = "themes.skins",
+                    title = "Themes",
+                    subtitle = "Restyle the app, the player or the lyrics, and keep themes up to date",
+                    keywords = listOf("marketplace", "skins", "custom theme", "skin", "update themes", "update all", "theme version", "restyle"),
+                    icon = Icons.Rounded.Palette,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.ROOT,
+                    section = "Marketplace",
+                    type = EntryType.ACTION,
+                )
+            )
+
+            add(
+                SettingsEntry(
+                    id = "sound.modules",
+                    title = "Sound modules",
+                    subtitle = "8D, 3D, lo-fi and more, or add your own",
+                    keywords = listOf("marketplace", "8d audio", "3d audio", "spatial", "softcore", "lofi", "karaoke", "audio effects", "sound plugin", "dj"),
+                    icon = Icons.Rounded.GraphicEq,
+                    iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
+                    parentTab = SettingsTab.ROOT,
+                    section = "Marketplace",
+                    type = EntryType.ACTION,
+                )
+            )
 
             // ==========================================
             // TAB: APPEARANCE & VISUALS
@@ -701,6 +762,24 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "appearance.liquid_tabs_nav_bar",
+                    title = "Liquid Tabs Navigation Bar",
+                    subtitle = "Floating refractive liquid glass tab bar with a draggable lens",
+                    keywords = listOf(
+                        "new nav bar", "new navigation bar", "liquid tabs", "liquid bottom tabs",
+                        "liquid glass nav", "navigation bar", "bottom bar", "nav bar",
+                        "floating tabs", "capsule", "lens", "refractive"
+                    ),
+                    icon = Icons.Rounded.BlurOn,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.APPEARANCE,
+                    section = "Appearance",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "appearance.dynamic_now_playing",
                     title = "Dynamic Now Playing Screen",
                     subtitle = "Adaptive color background on the now playing screen driven by album art",
@@ -720,17 +799,20 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "appearance.app_font",
                     title = "App Font",
-                    subtitle = "Toggle between system font and custom typography",
+                    subtitle = "Choose from 20 bundled fonts with live preview",
                     keywords = listOf(
                         "font", "typeface", "typography", "text style", "custom font", "app font",
-                        "lettering", "outfit font"
+                        "lettering", "outfit", "inter", "nunito", "montserrat", "rubik", "dm sans",
+                        "manrope", "jakarta", "raleway", "space grotesk", "work sans", "ibm plex",
+                        "red hat", "quicksand", "fraunces", "playfair", "space mono", "bricolage",
+                        "system font", "roboto"
                     ),
                     icon = Icons.Rounded.TextFields,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
                     iconTint = { MaterialTheme.colorScheme.onSecondaryContainer },
                     parentTab = SettingsTab.APPEARANCE,
                     section = "Appearance",
-                    type = EntryType.TOGGLE,
+                    type = EntryType.ACTION,
                 )
             )
             add(
@@ -1100,6 +1182,23 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "appearance.always_romanize_lyrics",
+                    title = "Always Romanize Lyrics",
+                    subtitle = "Automatically show romanized lyrics when available",
+                    keywords = listOf(
+                        "always romanize", "permanent romanization", "romanize lyrics",
+                        "romanization", "romaji", "pinyin", "transliteration", "lyrics"
+                    ),
+                    icon = Icons.Rounded.Language,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.LYRICS,
+                    section = "Lyrics",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "appearance.canvas_enabled",
                     title = "Canvas Video Backgrounds",
                     subtitle = "Looping visual canvas videos during playback like Spotify Canvas",
@@ -1343,9 +1442,9 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "spotify.prefer_canvas",
                     title = "Prefer Spotify Canvas",
-                    subtitle = "Ask Spotify first, before Apple Music, Tidal and community artwork",
+                    subtitle = "Ask Spotify first, before Apple Music and community artwork",
                     keywords = listOf(
-                        "spotify canvas", "prefer", "priority", "first", "apple music", "tidal"
+                        "spotify canvas", "prefer", "priority", "first", "apple music"
                     ),
                     icon = Icons.Rounded.AutoAwesome,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },

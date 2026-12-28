@@ -40,6 +40,7 @@ data class SearchResultItem(
     val durationMs: Long? = null,
     val showId: String? = null,
     val trackNumber: Int? = null,
+    val isExplicit: Boolean = false,
 )
 
 /**
@@ -106,6 +107,7 @@ class SearchRepository @Inject constructor(
                     videoId = track.videoId,
                     entityId = track.videoId,
                     durationMs = track.durationSeconds?.takeIf { it > 0 }?.times(1_000L),
+                    isExplicit = track.isExplicit,
                 )
             }
             SearchTab.LOCAL -> searchLocal(trimmed)
@@ -261,6 +263,7 @@ class SearchRepository @Inject constructor(
                     artworkUrl = track.artworkUrl,
                     album = track.album,
                     url = "https://music.youtube.com/watch?v=${track.videoId}",
+                    isExplicit = track.isExplicit,
                 )
             }
 
@@ -299,10 +302,14 @@ class SearchRepository @Inject constructor(
         .replace(NON_TITLE_CHARACTER, "")
 
     private companion object {
-        val TITLE_VARIANT = Regex(
-            """\s*[\[(][^)\]]*\b(?:official|video|audio|lyrics?|cover|karaoke|remaster(?:ed)?|live|version|edit|mix|slowed|reverb)[^)\]]*[])]""",
-            RegexOption.IGNORE_CASE,
-        )
-        val NON_TITLE_CHARACTER = Regex("[^\\p{L}\\p{N}]+")
+        // Compiled on first use: eager ICU regex compiles ran inside Hilt injection of the
+        // playback service on the main thread, stalling low-end phones.
+        val TITLE_VARIANT by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            Regex(
+                """\s*[\[(][^)\]]*\b(?:official|video|audio|lyrics?|cover|karaoke|remaster(?:ed)?|live|version|edit|mix|slowed|reverb)[^)\]]*[])]""",
+                RegexOption.IGNORE_CASE,
+            )
+        }
+        val NON_TITLE_CHARACTER by lazy(LazyThreadSafetyMode.PUBLICATION) { Regex("[^\\p{L}\\p{N}]+") }
     }
 }

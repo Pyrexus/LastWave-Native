@@ -26,6 +26,7 @@ import android.content.Context
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
+import android.media.AudioManager
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -69,8 +70,10 @@ class ExclusiveUsbOutput @Inject constructor(
     @Volatile private var configuredRateHz = 0
     @Volatile private var lastHardwareRate = 0
     @Volatile private var isDsdStream = false
+    @Volatile private var focusGain = 1f
 
-    private val usbAudio = UsbAudioDevice.getInstance(appContext)
+    // Lazy: Hilt builds this on the main thread during service onCreate.
+    private val usbAudio by lazy { UsbAudioDevice.getInstance(appContext) }
     private var stream: UsbAudioStream? = null
     @Volatile private var bufferDurationMs = UsbExclusivePrefs.DEFAULT_BUFFER_MS
     private val pcmLock = Object()
@@ -109,8 +112,9 @@ class ExclusiveUsbOutput @Inject constructor(
     @Volatile private var currentDeviceKey: String? = null
     @Volatile private var sessionSummary: String = ""
 
-    private val volumePrefs =
+    private val volumePrefs by lazy {
         appContext.getSharedPreferences("lastwave_exclusive_usb", Context.MODE_PRIVATE)
+    }
     private val volumeController = UsbVolumeController(
         appContext = appContext,
         executor = lifecycleExecutor,
@@ -120,7 +124,7 @@ class ExclusiveUsbOutput @Inject constructor(
     private val stateLock get() = volumeController.stateLock
 
     init {
-        clearBlockedDevices()
+        lifecycleExecutor.execute { clearBlockedDevices() }
     }
 
     fun setWanted(enabled: Boolean, onClosed: (() -> Unit)? = null) {
@@ -204,8 +208,8 @@ class ExclusiveUsbOutput @Inject constructor(
     fun isForceSoftwareVolume(): Boolean = volumeController.forceSoftwareVolume
 
     /**
-     * When true, never attenuate PCM in software (softwareGain() == 1.0f) and do not
-     * touch DAC hardware volume; the user controls volume on the DAC itself.
+     * The DAC owns listening volume; temporary audio-focus attenuation still applies.
+     * No saved user gain or DAC hardware volume is changed.
      */
     fun setFixedBitPerfectVolume(value: Boolean) = volumeController.setFixedBitPerfectVolume(value)
 
@@ -228,8 +232,15 @@ class ExclusiveUsbOutput @Inject constructor(
      * Keyed on [active] (not [isActive]) so queued audio keeps its attenuation
      * until [stopStreamLocked] finishes halting the writer.
      */
-    fun softwareGain(): Float =
-        if (isDsdStream || volumeController.fixedBitPerfectVolume || !active) 1f else volumeController.softwareGainValue
+    fun softwareGain(): Float = when {
+        isDsdStream || !active -> 1f
+        volumeController.fixedBitPerfectVolume -> focusGain
+        else -> volumeController.softwareGainValue * focusGain
+    }
+
+    fun setFocusGain(gain: Float) { focusGain = gain }
+
+    fun isDsdActive(): Boolean = isActive() && isDsdStream
 
     fun currentRateHz(): Int = if (isActive()) configuredRateHz else 0
 
@@ -500,7 +511,8 @@ class ExclusiveUsbOutput @Inject constructor(
      * Skipped if a newer [setWanted] (`true`) occurred before execution unless [wanted] is false.
      */
     fun resetAsync() {
-        if (!active && teardownPendingCount.get() <= 0) return
+        if (!active && connection == null && stream == null) return
+        if (!wanted && teardownPendingCount.get() > 0) return
         val gen = lifecycleGen.incrementAndGet()
         enqueueTeardown(shouldTeardown = { !wanted || lifecycleGen.get() == gen })
     }
@@ -571,12 +583,23 @@ class ExclusiveUsbOutput @Inject constructor(
         }
 
         stopStreamLocked()
-        usbAudio.closeDevice()
-        cachedHwRatesHz = emptyList()
-        connection = null
+        // When switching sample rate/format on the same already-claimed DAC, keep the
+        // existing UsbDeviceConnection open and park at alt=0 instead of closing and
+        // churning snd-usb-audio (USBDEVFS_CONNECT -> USBDEVFS_DISCONNECT). If the
+        // connection was closed (e.g. drain failure or different DAC), reopen cleanly.
+        val reusingConnection = currentDeviceKey == deviceKey && usbAudio.isOpenFor(usbDevice)
+        if (reusingConnection) {
+            runCatching { usbAudio.setAltSetting(0) }
+        } else {
+            usbAudio.closeDevice()
+            cachedHwRatesHz = emptyList()
+            connection = null
+            waitForAndroidAudioIdle()
+        }
         currentDeviceKey = deviceKey
         val info = usbAudio.openDevice(usbDevice)
             ?: return failLocked("openDevice failed" + (usbAudio.lastOpenError?.let { ": $it" } ?: ""))
+        connection = info.connection
         val hwRates = if (isDsd) {
             cachedHwRatesHz = emptyList()
             usbAudio.queryRawSupportedSampleRates()
@@ -841,24 +864,20 @@ class ExclusiveUsbOutput @Inject constructor(
             pollFeedback,
             bufferMs = initialBufferMs,
         )
-        if (!created.isReady || !created.start()) {
+        if (!created.isReady) {
             created.release(usbAudio::closeDevice)
             return failLocked("decent USB start failed")
         }
         connection = info.connection
-        stream = created
         sourceEncoding = effectiveEncoding
         activeWireBits = wireBits
         activeChannels = channelCount.coerceAtLeast(1)
-        lastPcmGain = softwareGain()
         useFloatWrite = effectiveFloatSource
         configuredRateHz = effectiveRate
         currentFallbackNegotiated = autoNegotiatedFallback
         isDsdStream = isDsd
-        active = true
         lastFailureReason = null
         lastFailureDefinitive = false
-        lastClockWatchdogMs = SystemClock.elapsedRealtime()
         paused = false
         startMediaTimeNeedsInit = true
         startMediaTimeUs = 0L
@@ -872,17 +891,24 @@ class ExclusiveUsbOutput @Inject constructor(
         clockRechecked = true
         val controlId = UsbVolumeController.findAudioControlInterfaceId(usbDevice)
         val hardwareVolume = volumeController.configureFeatureVolume(info.connection, controlId)
+        synchronized(stateLock) {
+            active = true
+            volumeController.ensureObserverLocked()
+            volumeController.syncListeningGainLocked()
+        }
+        lastPcmGain = softwareGain()
+        if (!created.start()) {
+            created.release(usbAudio::closeDevice)
+            return failLocked("decent USB start failed")
+        }
+        stream = created
+        lastClockWatchdogMs = SystemClock.elapsedRealtime()
         Log.i(
             TAG,
             "decent USB started ${usbDevice.productName} ${sampleRate}Hz " +
                 "alt=$alt wireBits=$wireBits reported=$reported clockMatched=$clockMatched " +
                 "hardwareVolume=$hardwareVolume",
         )
-
-        synchronized(stateLock) {
-            volumeController.ensureObserverLocked()
-            volumeController.syncListeningGainLocked()
-        }
         Log.i(
             TAG,
             "exclusive volume hardware=${volumeController.hardwareVolume} softwareGain=${volumeController.softwareGainValue}",
@@ -892,6 +918,26 @@ class ExclusiveUsbOutput @Inject constructor(
             "maxPacket=$maxPacket interval=$dataInterval feedback=${selectedFeedback != null} feedbackPolled=$pollFeedback"
         startWriterLocked(created, initialBufferMs)
         return true
+    }
+
+    /**
+     * Waits briefly if Android's mixer still reports active playback (e.g. another app
+     * releasing its AudioTrack after AUDIOFOCUS_LOSS or Media3's async AudioTrack release)
+     * before USBDEVFS_DISCONNECT detaches snd-usb-audio from the kernel.
+     */
+    private fun waitForAndroidAudioIdle() {
+        val manager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        var waitedMs = 0L
+        while (waitedMs < ANDROID_AUDIO_IDLE_WAIT_MS && runCatching { manager.isMusicActive }.getOrDefault(false)) {
+            if (!wanted) return
+            Thread.sleep(ANDROID_AUDIO_IDLE_STEP_MS)
+            waitedMs += ANDROID_AUDIO_IDLE_STEP_MS
+        }
+        if (waitedMs > 0L) {
+            // Allow audioserver/HAL a brief settle window after the last AudioTrack stops.
+            Thread.sleep(ANDROID_AUDIO_SETTLE_MS)
+            Log.i(TAG, "Waited ${waitedMs + ANDROID_AUDIO_SETTLE_MS}ms for Android audio mixer to go idle before USB claim")
+        }
     }
 
     /** Bounded: a DAC that never reports a valid clock still gets the stream. */
@@ -1039,7 +1085,7 @@ class ExclusiveUsbOutput @Inject constructor(
     /** Writer thread only: applies the current software gain, then hands the chunk to USB. */
     private fun writeScaled(target: UsbAudioStream, chunk: QueuedPcm) {
         val rawBytes = chunk.raw
-        if ((isDsdStream || volumeController.fixedBitPerfectVolume) && rawBytes != null) {
+        if ((isDsdStream || (volumeController.fixedBitPerfectVolume && focusGain == 1f && lastPcmGain == 1f)) && rawBytes != null) {
             target.writeRaw(rawBytes, chunk.encoding)
             return
         }
@@ -1155,6 +1201,9 @@ class ExclusiveUsbOutput @Inject constructor(
         const val CLOCK_WATCHDOG_MS = 5_000L
         const val CLOCK_SETTLE_TRIES = 10
         const val CLOCK_SETTLE_STEP_MS = 20L
+        const val ANDROID_AUDIO_IDLE_WAIT_MS = 350L
+        const val ANDROID_AUDIO_IDLE_STEP_MS = 25L
+        const val ANDROID_AUDIO_SETTLE_MS = 50L
         const val RAW_PCM16 = 2
         const val RAW_PCM24 = 0x15
         const val RAW_PCM32 = 0x16

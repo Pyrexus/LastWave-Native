@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.recognition
 
+import com.lastwave.app.ui.skin.SkinCornerShape
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -47,7 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.lastwave.app.ui.skin.SkinModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -58,7 +59,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -215,7 +215,7 @@ private fun RecognitionSheet(
                             model = song.coverUrl,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(176.dp).clip(RoundedCornerShape(16.dp)),
+                            modifier = Modifier.size(176.dp).clip(SkinCornerShape(16.dp)),
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -288,7 +288,7 @@ private fun RecognitionSheet(
 private fun RecognitionActionTile(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
     FilledTonalButton(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = SkinCornerShape(16.dp),
         modifier = modifier.heightIn(min = 64.dp),
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -318,8 +318,11 @@ private fun PulsingMic() {
         Box(
             Modifier
                 .size(72.dp)
-                .scale(scale)
-                .graphicsLayer { this.alpha = alpha }
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
                 .background(MaterialTheme.colorScheme.primary, CircleShape),
         )
         Box(

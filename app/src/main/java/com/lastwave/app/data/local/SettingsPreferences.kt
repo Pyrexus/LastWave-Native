@@ -220,6 +220,8 @@ data class MiscSettings(
      *  font (see ui/theme/Type.kt); off: the device's own system font.
      *  Defaults on so the app ships with its own identity out of the box. */
     val useCustomFont: Boolean = true,
+    /** Selected typeface from [AppFont]; defaults to [AppFont.GOOGLE_SANS_FLEX]. */
+    val appFont: AppFont = AppFont.GOOGLE_SANS_FLEX,
     /** "Use Bold Font": on draws every piece of text, lyrics included, in a heavier weight. */
     val useBoldFont: Boolean = false,
     /** Scrolling a tab shrinks the nav bar to an icon pill with the mini player docked beside it. Off keeps the classic bar. */
@@ -239,6 +241,8 @@ data class MiscSettings(
     val downloadQuality: Int = 27,
     /** Optional studio-clarity curve. On by default; Bit-Perfect disables it. */
     val isStudioMasterClarityEnabled: Boolean = true,
+    /** Music opens up around the listener. Never on together with Bit-Perfect. */
+    val spatialisation: Boolean = false,
     /** Clarity output preset index (0 Reference, 1 Speaker, 2 Headphone, 3 DAC). */
     val clarityPreset: Int = 0,
     /** When true, the clarity chain bypasses on multichannel/spatial sources. */
@@ -264,6 +268,11 @@ data class MiscSettings(
     /** When true (default), shows AutoEQ and Parametric EQ card in Now Playing audio controls sheet. */
     val showAutoEqInVolumePanel: Boolean = true,
     val wordByWordLyrics: Boolean = true,
+    /** When on, line-synced lyrics get estimated per-word timing so they still
+     *  render a karaoke wipe. Estimation happens only in the UI layer and is
+     *  never uploaded or saved as real word-synced data. Default on restores
+     *  the v5.4.0 behaviour for line-synced sources. */
+    val estimatedWordByWordLyrics: Boolean = true,
     /** Share found ISRCs and synced lyrics with the LastWave lyrics catalogue. */
     val contributeLyrics: Boolean = true,
     /** Preferred lyrics source (Settings -> Experimental -> Lyrics Provider).
@@ -317,6 +326,8 @@ data class MiscSettings(
      *  translation service expects ("fr", "ja", "zh-TW"…). Blank = follow the
      *  app language. */
     val translationLanguage: String = "",
+    /** When true, synced lyrics automatically show romanization when available. */
+    val alwaysRomanizeLyrics: Boolean = false,
     /** When true (default), downloads fetch and save synced lyrics (.lrc companion files and embedded tags). */
     val downloadLyrics: Boolean = true,
     /** When true, automatically downloads played songs that are in Liked Songs. */
@@ -449,7 +460,6 @@ val DEFAULT_SECTION_ORDER: List<String> = listOf(
     "yt:Featured playlist for you",
     "yt:Live performances",
     "podcast_shelf",
-    "moods_and_genres",
     "yt:Similar to",
     "yt:Music video for you",
     "yt:Trending songs for you",
@@ -543,6 +553,7 @@ class SettingsPreferences @Inject constructor(
     private object Keys {
         val DYNAMIC_NOW_PLAYING = booleanPreferencesKey("lw_dynamic_now_playing")
         val USE_CUSTOM_FONT = booleanPreferencesKey("lw_use_custom_font")
+        val APP_FONT = stringPreferencesKey("lw_app_font")
         val USE_BOLD_FONT = booleanPreferencesKey("lw_use_bold_font")
         val COLLAPSING_NAV_BAR = booleanPreferencesKey("lw_collapsing_nav_bar")
         val PREFER_LOSSLESS_STREAMING = booleanPreferencesKey("lw_prefer_lossless_streaming")
@@ -555,11 +566,13 @@ class SettingsPreferences @Inject constructor(
         val CELLULAR_STREAMING_QUALITY = intPreferencesKey("lw_cellular_streaming_quality")
         val DOWNLOAD_QUALITY = intPreferencesKey("lw_download_quality")
         val MUSIC_ENHANCER = booleanPreferencesKey("lw_music_enhancer")
+        val SPATIALISATION = booleanPreferencesKey("lw_spatialisation")
         val CLARITY_PRESET = intPreferencesKey("lw_clarity_preset")
         val CLARITY_ATMOS_BYPASS = booleanPreferencesKey("lw_clarity_atmos_bypass")
         val BIT_PERFECT_ENABLED = booleanPreferencesKey("lw_bit_perfect_enabled")
         val DSD_OUTPUT_MODE = stringPreferencesKey("lw_dsd_output_mode")
         val WORD_BY_WORD_LYRICS = booleanPreferencesKey("lw_word_by_word_lyrics")
+        val ESTIMATED_WORD_BY_WORD_LYRICS = booleanPreferencesKey("lw_estimated_word_by_word_lyrics")
         val CONTRIBUTE_LYRICS = booleanPreferencesKey("lw_contribute_lyrics")
         val LYRICS_PROVIDER = stringPreferencesKey("lw_lyrics_provider")
         val RECOMMENDATION_SOURCE = stringPreferencesKey("lw_recommendation_source")
@@ -584,6 +597,7 @@ class SettingsPreferences @Inject constructor(
         val KEEP_LYRICS_SCREEN_AWAKE = booleanPreferencesKey("lw_keep_lyrics_screen_awake")
         val LYRICS_BUTTONS_AUTO_HIDE_SECONDS = intPreferencesKey("lw_lyrics_buttons_auto_hide_seconds")
         val TRANSLATION_LANGUAGE = stringPreferencesKey("lw_translation_language")
+        val ALWAYS_ROMANIZE_LYRICS = booleanPreferencesKey("lw_always_romanize_lyrics")
         val DOWNLOAD_LYRICS = booleanPreferencesKey("lw_download_lyrics")
         val AUTO_SAVE_LIKED_ON_PLAY = booleanPreferencesKey("lw_auto_save_liked_on_play")
         val AUTO_SAVE_LIKED_QUALITY = intPreferencesKey("lw_auto_save_liked_quality")
@@ -675,9 +689,13 @@ class SettingsPreferences @Inject constructor(
             }
             val primaryAddon = resolvedAddons.firstOrNull { it.enabled } ?: resolvedAddons.firstOrNull()
 
+            val resolvedUseCustomFont = p.readSafely(Keys.USE_CUSTOM_FONT) ?: true
+            val resolvedAppFont = AppFont.fromId(p.readSafely(Keys.APP_FONT), resolvedUseCustomFont)
+
             MiscSettings(
                 dynamicNowPlayingEnabled = p.readSafely(Keys.DYNAMIC_NOW_PLAYING) ?: false,
-                useCustomFont = p.readSafely(Keys.USE_CUSTOM_FONT) ?: true,
+                useCustomFont = resolvedAppFont != AppFont.SYSTEM,
+                appFont = resolvedAppFont,
                 useBoldFont = p.readSafely(Keys.USE_BOLD_FONT) ?: false,
                 collapsingNavBar = p.readSafely(Keys.COLLAPSING_NAV_BAR) ?: true,
                 preferLosslessStreaming = p.readSafely(Keys.PREFER_LOSSLESS_STREAMING) ?: true,
@@ -701,12 +719,14 @@ class SettingsPreferences @Inject constructor(
                 nowPlayingDesign = NowPlayingDesign.fromId(p.readSafely(Keys.NOW_PLAYING_DESIGN)),
                 showAutoEqInVolumePanel = p.readSafely(Keys.SHOW_AUTO_EQ_IN_VOLUME_PANEL) ?: true,
                 isStudioMasterClarityEnabled = p.readSafely(Keys.MUSIC_ENHANCER) ?: true,
+                spatialisation = p.readSafely(Keys.SPATIALISATION) ?: false,
                 // Clarity is a single on/off again: always the Reference curve, never bypassed on spatial.
                 clarityPreset = 0,
                 clarityAtmosBypass = false,
                 isBitPerfectEnabled = p.readSafely(Keys.BIT_PERFECT_ENABLED) ?: false,
                 dsdOutputMode = DsdOutputMode.fromId(p.readSafely(Keys.DSD_OUTPUT_MODE)),
                 wordByWordLyrics = p.readSafely(Keys.WORD_BY_WORD_LYRICS) ?: true,
+                estimatedWordByWordLyrics = p.readSafely(Keys.ESTIMATED_WORD_BY_WORD_LYRICS) ?: true,
                 contributeLyrics = p.readSafely(Keys.CONTRIBUTE_LYRICS) ?: true,
                 lyricsProvider = LyricsProvider.fromId(p.readSafely(Keys.LYRICS_PROVIDER)),
                 recommendationSource = RecommendationSource.fromId(p.readSafely(Keys.RECOMMENDATION_SOURCE)),
@@ -739,6 +759,7 @@ class SettingsPreferences @Inject constructor(
                 lyricsButtonsAutoHideSeconds =
                     sanitizeLyricsButtonsAutoHideSeconds(p.readSafely(Keys.LYRICS_BUTTONS_AUTO_HIDE_SECONDS)),
                 translationLanguage = p.readSafely(Keys.TRANSLATION_LANGUAGE)?.trim().orEmpty(),
+                alwaysRomanizeLyrics = p.readSafely(Keys.ALWAYS_ROMANIZE_LYRICS) ?: false,
                 downloadLyrics = p.readSafely(Keys.DOWNLOAD_LYRICS) ?: true,
                 autoSaveLikedOnPlay = p.readSafely(Keys.AUTO_SAVE_LIKED_ON_PLAY) ?: false,
                 autoSaveLikedQuality = p.readSafely(Keys.AUTO_SAVE_LIKED_QUALITY)
@@ -1006,7 +1027,17 @@ class SettingsPreferences @Inject constructor(
     }
 
     suspend fun setUseCustomFont(enabled: Boolean) {
-        dataStore.edit { it[Keys.USE_CUSTOM_FONT] = enabled }
+        dataStore.edit {
+            it[Keys.USE_CUSTOM_FONT] = enabled
+            it[Keys.APP_FONT] = (if (enabled) AppFont.GOOGLE_SANS_FLEX else AppFont.SYSTEM).id
+        }
+    }
+
+    suspend fun setAppFont(font: AppFont) {
+        dataStore.edit {
+            it[Keys.APP_FONT] = font.id
+            it[Keys.USE_CUSTOM_FONT] = font != AppFont.SYSTEM
+        }
     }
 
     suspend fun setUseBoldFont(enabled: Boolean) {
@@ -1127,6 +1158,13 @@ class SettingsPreferences @Inject constructor(
         }
     }
 
+    suspend fun setSpatialisation(enabled: Boolean) {
+        dataStore.edit {
+            it[Keys.SPATIALISATION] = enabled
+            if (enabled) it[Keys.BIT_PERFECT_ENABLED] = false
+        }
+    }
+
     suspend fun setSystemEffectsMode(enabled: Boolean) {
         dataStore.edit { it[Keys.SYSTEM_EFFECTS_MODE] = enabled }
     }
@@ -1172,7 +1210,10 @@ class SettingsPreferences @Inject constructor(
     }
 
     suspend fun setBitPerfectEnabled(enabled: Boolean) {
-        dataStore.edit { it[Keys.BIT_PERFECT_ENABLED] = enabled }
+        dataStore.edit {
+            it[Keys.BIT_PERFECT_ENABLED] = enabled
+            if (enabled) it[Keys.SPATIALISATION] = false
+        }
     }
 
     suspend fun setDsdOutputMode(mode: DsdOutputMode) {
@@ -1181,6 +1222,10 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setWordByWordLyrics(enabled: Boolean) {
         dataStore.edit { it[Keys.WORD_BY_WORD_LYRICS] = enabled }
+    }
+
+    suspend fun setEstimatedWordByWordLyrics(enabled: Boolean) {
+        dataStore.edit { it[Keys.ESTIMATED_WORD_BY_WORD_LYRICS] = enabled }
     }
 
     suspend fun setContributeLyrics(enabled: Boolean) {
@@ -1344,6 +1389,10 @@ class SettingsPreferences @Inject constructor(
 
     suspend fun setTranslationLanguage(language: String) {
         dataStore.edit { it[Keys.TRANSLATION_LANGUAGE] = language.trim() }
+    }
+
+    suspend fun setAlwaysRomanizeLyrics(enabled: Boolean) {
+        dataStore.edit { it[Keys.ALWAYS_ROMANIZE_LYRICS] = enabled }
     }
 
     suspend fun setDownloadLyrics(enabled: Boolean) {

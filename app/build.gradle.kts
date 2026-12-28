@@ -257,10 +257,10 @@ android {
                 "https://a963185e8e3e4de25d31bff6dc10b1c9@o4512566880501760.ingest.de.sentry.io/4512572919709776"
             }
         buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
-        minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: 29
+        minSdk = (project.findProperty("minSdk") as? String)?.toIntOrNull() ?: if (androidTv) 28 else 29
         targetSdk = 35
-        versionCode = 41
-        versionName = "5.4.0"
+        versionCode = 45
+        versionName = "5.5.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         (project.findProperty("targetAbis") as? String)?.let { prop ->
@@ -409,6 +409,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
         prefab = true
     }
     externalNativeBuild {
@@ -437,12 +438,12 @@ android {
     if (androidTv) {
         sourceSets {
             getByName("main") {
-                java.srcDir("src/tv/java")
-                res.srcDir("src/tv/res")
+                java.srcDir("../tv/main/java")
+                res.srcDir("../tv/main/res")
             }
-            getByName("test").java.srcDir("src/testTv/java")
+            getByName("test").java.srcDir("../tv/test/java")
             listOf("debug", "release", "rawRelease").forEach { name ->
-                getByName(name).manifest.srcFile("src/tv/AndroidManifest.xml")
+                getByName(name).manifest.srcFile("../tv/main/AndroidManifest.xml")
             }
         }
     }
@@ -529,7 +530,6 @@ dependencies {
     // Native in-app audio playback, background service, system media
     // controls, Bluetooth/headset controls and a MediaController-backed UI.
     implementation("androidx.media3:media3-exoplayer:1.9.0")
-    implementation("androidx.media3:media3-session:1.9.0")
     // CarConnection: is the phone projecting to Android Auto (recent versions no longer set car UI mode).
     implementation("androidx.car.app:app:1.7.0")
     implementation("androidx.media3:media3-datasource-okhttp:1.9.0")
@@ -537,6 +537,9 @@ dependencies {
     // Segmented provider-module path: DASH chunk source + CDM decryption.
     // Pinned to the same 1.9.0 line as exoplayer/hls to match 16 KB FFmpeg.
     implementation("androidx.media3:media3-exoplayer-dash:1.9.0")
+    // Karaoke clips: puts the canvas, the drawn lyrics and the song's sound into one video.
+    implementation("androidx.media3:media3-transformer:1.9.0")
+    implementation("androidx.media3:media3-effect:1.9.0")
     // MediaBrowserServiceCompat/MediaSessionCompat bridge used by Android
     // Auto to browse the LastWave library and control the same player.
     implementation("androidx.media:media:1.7.0")
@@ -601,11 +604,17 @@ configurations.all {
 }
 
 tasks.withType<Test> {
+    // SoundMarketTest reads them, so a cached result only holds for the same ones.
+    inputs.property("soundModules", System.getenv("SOUND_MODULES_REVISION").orEmpty())
     systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     maxHeapSize = "2048m"
     if (System.getenv("CI") != null) {
+        // One test JVM kept ~3 of 32 CI cores busy for the whole test run.
+        // A quarter of the cores leaves memory headroom for Robolectric forks
+        // and stays at 1 fork on 4-vCPU fallback runners.
+        maxParallelForks = (Runtime.getRuntime().availableProcessors() / 4).coerceAtLeast(1)
         javaLauncher.set(project.extensions.getByType<org.gradle.jvm.toolchain.JavaToolchainService>().launcherFor {
-            languageVersion.set(org.gradle.jvm.toolchain.JavaLanguageVersion.of(17))
+            languageVersion.set(org.gradle.jvm.toolchain.JavaLanguageVersion.of(System.getenv("TEST_JAVA_VERSION") ?: "17"))
         })
     }
 }
@@ -642,7 +651,7 @@ sentry {
     includeSourceContext.set(sentryToken != null)
     uploadNativeSymbols.set(sentryToken != null)
     if (androidTv) {
-        additionalSourceDirsForSourceContext.set(setOf("src/tv/java"))
+        additionalSourceDirsForSourceContext.set(setOf("../tv/main/java"))
     }
     autoInstallation { enabled.set(false) }
     tracingInstrumentation {

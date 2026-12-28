@@ -1,5 +1,9 @@
 package com.lastwave.app.ui.search
 
+import com.lastwave.app.ui.common.ExplicitTitle
+import androidx.compose.runtime.ReadOnlyComposable
+import com.lastwave.app.ui.skin.SkinCard
+import com.lastwave.app.ui.skin.SkinCornerShape
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -78,6 +82,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -86,6 +91,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -109,6 +116,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.lastwave.app.data.search.SearchResultItem
 import com.lastwave.app.data.search.SearchTab
+import com.lastwave.app.ui.common.swipeToQueue
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
 import com.lastwave.app.ui.common.ExpressiveMotion
@@ -138,7 +146,7 @@ import androidx.compose.ui.graphics.SolidColor
 
 
 
-private val SearchHeaderShape = RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
+private val SearchHeaderShape @Composable @ReadOnlyComposable get() = SkinCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp)
 
 private val EXPLORE_GENRES = listOf(
     "Pop", "Rock", "Hip-Hop", "Lo-Fi", "Electronic", "Indie",
@@ -171,6 +179,7 @@ fun SearchScreen(
     // the overflow button keeps the full sheet.
     var miniTrayItem by remember { mutableStateOf<SearchResultItem?>(null) }
     val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
     var searchFocused by remember { mutableStateOf(false) }
     var keyboardWasVisible by remember { mutableStateOf(false) }
     val keyboardVisible = WindowInsets.isImeVisible
@@ -186,6 +195,18 @@ fun SearchScreen(
             if (!spokenQuery.isNullOrBlank()) {
                 viewModel.executeSearch(spokenQuery)
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            keyboardController?.hide()
+            focusManager.clearFocus()
         }
     }
 
@@ -255,6 +276,7 @@ fun SearchScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
+                            .focusRequester(focusRequester)
                             .onFocusChanged { searchFocused = it.isFocused },
                         decorationBox = { innerTextField ->
                             Row(
@@ -550,7 +572,7 @@ fun SearchScreen(
                                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                                 labelColor = MaterialTheme.colorScheme.onSurface,
                                             ),
-                                            shape = RoundedCornerShape(12.dp),
+                                            shape = SkinCornerShape(12.dp),
                                             border = null,
                                         )
                                     }
@@ -699,6 +721,7 @@ fun SearchScreen(
                 artworkUrl = item.artworkUrl,
                 videoId = item.videoId,
                 durationMs = item.durationMs,
+                isExplicit = item.isExplicit,
                 sourceLabel = "Search",
                 onPlay = { viewModel.playResult(item) },
             ),
@@ -727,13 +750,20 @@ private fun TopResultCard(
     }
     val cardContentColor = MaterialTheme.colorScheme.onSurface
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Card(
+    SkinCard(
         shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = containerColor,
             contentColor = cardContentColor,
         ),
         modifier = Modifier
+            .swipeToQueue(
+                if (tab == SearchTab.TRACKS || (tab == SearchTab.LOCAL && item.entityId?.startsWith("offline_playlist:") != true)) {
+                    { item.toPlayableTrack() }
+                } else {
+                    null
+                },
+            )
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .combinedClickable(
@@ -770,7 +800,7 @@ private fun TopResultCard(
             Box(
                 modifier = Modifier
                     .size(if (tab == SearchTab.TRACKS) 72.dp else 68.dp)
-                    .clip(if (tab == SearchTab.ARTISTS) CircleShape else RoundedCornerShape(6.dp)),
+                    .clip(if (tab == SearchTab.ARTISTS) CircleShape else SkinCornerShape(6.dp)),
             ) {
                 ArtworkImage(
                     name = item.name,
@@ -788,7 +818,7 @@ private fun TopResultCard(
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
+                    shape = SkinCornerShape(6.dp),
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
                     modifier = Modifier.padding(bottom = 4.dp),
                 ) {
@@ -807,13 +837,15 @@ private fun TopResultCard(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                     )
                 }
-                Text(
-                    item.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                ExplicitTitle(item.isExplicit) {
+                    Text(
+                        item.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 val subtitle = when (tab) {
                     SearchTab.TRACKS -> item.artist.orEmpty()
                     SearchTab.LOCAL -> listOfNotNull(item.artist, item.subtitle).distinct().joinToString(" • ")
@@ -880,7 +912,7 @@ private fun SuggestionRow(
             Box(
                 modifier = Modifier
                     .size(36.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(SkinCornerShape(6.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1028,6 +1060,13 @@ private fun SearchResultRow(
 ) {
     Row(
         modifier = modifier
+            .swipeToQueue(
+                if (tab == SearchTab.TRACKS || (tab == SearchTab.LOCAL && item.entityId?.startsWith("offline_playlist:") != true)) {
+                    { item.toPlayableTrack() }
+                } else {
+                    null
+                },
+            )
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .padding(bottom = if (position == GroupPosition.TOP || position == GroupPosition.MIDDLE) GroupGap else 0.dp)
@@ -1061,7 +1100,7 @@ private fun SearchResultRow(
                 artist = item.artist.orEmpty(),
                 embeddedUrl = item.artworkUrl,
                 fallbackIcon = fallback,
-                modifier = Modifier.fillMaxSize().clip(if (tab == SearchTab.ARTISTS) CircleShape else RoundedCornerShape(4.dp)),
+                modifier = Modifier.fillMaxSize().clip(if (tab == SearchTab.ARTISTS) CircleShape else SkinCornerShape(4.dp)),
             )
             if (isPlaying) {
                 com.lastwave.app.ui.player.PlayingWaveBars(
@@ -1070,14 +1109,16 @@ private fun SearchResultRow(
             }
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(
-                item.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
-                color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            ExplicitTitle(item.isExplicit) {
+                Text(
+                    item.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isPlaying) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             val subtitle = when (tab) {
                 SearchTab.TRACKS -> listOfNotNull(item.artist, item.subtitle).joinToString(" \u2022 ")
                 SearchTab.LOCAL -> listOfNotNull(item.artist, item.subtitle).distinct().joinToString(" \u2022 ")
