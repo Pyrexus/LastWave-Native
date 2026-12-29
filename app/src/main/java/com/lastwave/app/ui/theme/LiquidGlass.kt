@@ -1,7 +1,6 @@
 package com.lastwave.app.ui.theme
 
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.foundation.border
 import com.lastwave.app.ui.skin.SkinCornerShape
 import android.app.ActivityManager
 import android.content.Context
@@ -1092,19 +1091,20 @@ internal fun Modifier.floatingGlass(
 ): Modifier {
     if (backdrop == null) return this
     val dark = surface.luminance() < 0.35f
-    val rim = if (dark) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.09f)
-    val tint = surface.copy(alpha = if (dark) 0.62f else 0.76f)
+    val scheme = MaterialTheme.colorScheme
+    val tint = if (scheme.background == Color.Black) scheme.oledPanel.copy(alpha = 0.80f)
+        else surface.copy(alpha = if (dark) 0.62f else 0.76f)
     val glassShape = remember(shape) { lensSafeGlassShape(shape) }
-    return this.border(0.75.dp, rim, shape).drawBackdrop(
+    return drawBackdrop(
         backdrop = backdrop,
         shape = { glassShape },
         shadow = null,
-        highlight = { HeaderGlassRecipe.RIM },
+        highlight = null,
         effects = {
             colorControls(brightness = 0f, contrast = 1f, saturation = 1.12f)
             blur(18.dp.toPx())
             val edge = 5.dp.toPx().coerceAtMost(size.minDimension / 4f)
-            if (edge > 0f) lens(edge, edge * 0.6f, depthEffect = false, chromaticAberration = false)
+            if (shape != androidx.compose.ui.graphics.RectangleShape && edge > 0f) lens(edge, edge * 0.6f, depthEffect = false, chromaticAberration = false)
         },
         onDrawSurface = { drawRect(tint) },
     )
