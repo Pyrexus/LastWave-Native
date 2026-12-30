@@ -96,8 +96,8 @@ private fun List<HomeChip>.withMusicRecommendationChip(): List<HomeChip> {
 // Paging starts with the first shelves, while the rest of the feed is still
 // loading (waiting for all of it left the list ending for 10 s+). Once paging
 // has moved past page 1, a later feed update must not rewind the token.
-private fun FeedUiState.continuationAfterUpdate(fresh: String?): String? =
-    if (pagedShelves.isNotEmpty() && defaultContinuationToken != null) defaultContinuationToken else fresh
+private fun FeedUiState.continuationAfterUpdate(pages: List<HomeShelf>, fresh: String?): String? =
+    if (pages.isNotEmpty() && defaultContinuationToken != null) defaultContinuationToken else fresh
 
 @HiltViewModel
 class FeedViewModel @Inject constructor(
@@ -116,12 +116,19 @@ class FeedViewModel @Inject constructor(
     private val previewQueueRepository: com.lastwave.app.data.queue.PreviewQueueRepository? = null,
 ) : ViewModel() {
 
+    internal suspend fun claimPlayNextTip() = settingsPreferences.claimPlayNextTip()
+
+    internal fun dismissPlayNextTip() {
+        viewModelScope.launch { settingsPreferences.dismissPlayNextTip() }
+    }
+
     val previewQueues: StateFlow<List<com.lastwave.app.data.queue.PreviewQueue>> = combine(
         previewQueueRepository?.previewQueues ?: MutableStateFlow(emptyList()),
         musicPlayer.state.map { state ->
             state.queue.takeIf { it.isNotEmpty() }?.let { tracks ->
                 com.lastwave.app.data.queue.PreviewQueue(
                     id = com.lastwave.app.data.queue.NOW_PLAYING_QUEUE_ID,
+                    sessionId = state.previewSessionId,
                     title = "Now Playing",
                     timestamp = 0L,
                     tracks = tracks,
@@ -132,7 +139,8 @@ class FeedViewModel @Inject constructor(
         }.distinctUntilChanged(),
     ) { saved, active ->
         if (active == null) saved else listOf(active) + saved.filterNot {
-            com.lastwave.app.data.queue.samePreviewTracks(it.tracks, active.tracks)
+            (active.sessionId.isNotEmpty() && it.sessionId == active.sessionId) ||
+                com.lastwave.app.data.queue.samePreviewTracks(it.tracks, active.tracks)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -408,11 +416,11 @@ class FeedViewModel @Inject constructor(
                         sessionPreferences.session.value.username.takeIf(String::isNotBlank) == username
                     ) {
                         _uiState.update {
-                            val (visible, pages) = retainFeedSections(it.feedData, it.pagedShelves, update)
+                            val (visible, pages) = retainFeedSections(it.feedData, it.pagedShelves, update, complete = false)
                             it.copy(
                                 feedData = visible,
                                 pagedShelves = pages,
-                                defaultContinuationToken = it.continuationAfterUpdate(visible.homeContinuationToken ?: it.defaultContinuationToken),
+                                defaultContinuationToken = it.continuationAfterUpdate(pages, visible.homeContinuationToken ?: it.defaultContinuationToken),
                                 isLoading = false,
                                 isRefreshIndicatorVisible = false,
                             )
@@ -434,7 +442,7 @@ class FeedViewModel @Inject constructor(
                         pagedShelves = pages,
                         lastCompletedFeed = data,
                         freshPagedShelfTitles = emptySet(),
-                        defaultContinuationToken = it.continuationAfterUpdate(data.homeContinuationToken),
+                        defaultContinuationToken = it.continuationAfterUpdate(pages, data.homeContinuationToken),
                         error = null,
                     )
                 }
@@ -646,7 +654,10 @@ class FeedViewModel @Inject constructor(
                         val native = updateStale(current.feedData.nativeShelves)
                         val pages = updateStale(current.pagedShelves)
                         val existingKeys = (native + pages).map(::shelfFingerprint).toSet()
+                        // The feed load may have fetched this page, and more, while it was on its way.
+                        val superseded = current.defaultContinuationToken != token
                         val newShelves = returned.filter { shelfFingerprint(it) !in existingKeys }
+                            .let { if (superseded) it.missingFrom(native) else it }
                         current.copy(
                             isLoadingMore = false,
                             feedData = current.feedData.copy(nativeShelves = native),
@@ -655,7 +666,7 @@ class FeedViewModel @Inject constructor(
                                 it.copy(nativeShelves = mergeFeedShelves(it.nativeShelves, returned))
                             },
                             freshPagedShelfTitles = current.freshPagedShelfTitles + byTitle.keys,
-                            defaultContinuationToken = nextPage.continuationToken,
+                            defaultContinuationToken = if (superseded) current.defaultContinuationToken else nextPage.continuationToken,
                         )
                     }
                 }
@@ -758,6 +769,10 @@ class FeedViewModel @Inject constructor(
         )
     }
 
+    /**
+     * One tapped song starts YTM's radio for that song. Queueing the row it sits in
+     * replayed days-old history and drifted into whatever else that row held.
+     */
     fun playTrack(track: YouTubeMusicTrack, sourceLabel: String = "Feed") {
         musicPlayer.play(track.toPlayableTrack(), sourceLabel = sourceLabel, startRadio = true)
     }
@@ -817,27 +832,11 @@ class FeedViewModel @Inject constructor(
         }
     }
 
-    fun playRecentQueue(tracks: List<RecentTrack>, startIndex: Int = 0) {
-        if (tracks.isEmpty()) return
-        val playable = tracks.map { it.toRecentPlayableTrack() }
-        musicPlayer.playQueue(
-            playable,
-            startIndex = startIndex.coerceIn(0, playable.lastIndex.coerceAtLeast(0)),
-            sourceLabel = "Jump Back In",
-            enableRadioContinuation = true,
-        )
-    }
+    fun playRecentTrack(track: RecentTrack) =
+        musicPlayer.play(track.toRecentPlayableTrack(), sourceLabel = "Jump Back In")
 
-    fun playGeneratedQueue(tracks: List<GeneratedTrack>, startIndex: Int = 0, sourceLabel: String = "Heavy Rotation") {
-        if (tracks.isEmpty()) return
-        val playable = tracks.map { it.toFeedPlayableTrack() }
-        musicPlayer.playQueue(
-            playable,
-            startIndex = startIndex.coerceIn(0, playable.lastIndex.coerceAtLeast(0)),
-            sourceLabel = sourceLabel,
-            enableRadioContinuation = true,
-        )
-    }
+    fun playGeneratedTrack(track: GeneratedTrack, sourceLabel: String) =
+        musicPlayer.play(track.toFeedPlayableTrack(), sourceLabel = sourceLabel)
 
     private suspend fun filterRecommendedSongs(tracks: List<YouTubeMusicTrack>): List<YouTubeMusicTrack> {
         val excluded = discoverRepository.recommendationExclusionKeys()
@@ -1040,7 +1039,8 @@ class FeedViewModel @Inject constructor(
     )
 
     private companion object {
-        const val STALE_AFTER_MILLIS = 6 * 60 * 60 * 1_000L
+        // YTM changes Home through the day; six hours kept a morning's songs until the evening.
+        const val STALE_AFTER_MILLIS = 60 * 60 * 1_000L
     }
 }
 

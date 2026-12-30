@@ -138,6 +138,15 @@ class InnerTubeMusicApi @Inject constructor(
     suspend fun removeVideosFromRemotePlaylist(playlistId: String, removals: List<Pair<String, String>>): Boolean = removeVideosFromRemotePlaylistImpl(playlistId, removals)
     suspend fun likeVideo(videoId: String): Boolean = likeVideoImpl(videoId)
     suspend fun removeVideoLike(videoId: String): Boolean = removeVideoLikeImpl(videoId)
+    suspend fun fetchLibraryAlbumsResult(
+        account: YtConnection = ytAuth.connection.value,
+    ): YtFetchResult<List<com.lastwave.app.data.model.ArtistAlbumItem>> = fetchLibraryAlbumsResultImpl(account)
+    suspend fun fetchLibraryArtistsResult(
+        account: YtConnection = ytAuth.connection.value,
+    ): YtFetchResult<List<com.lastwave.app.data.model.ArtistSummaryItem>> = fetchLibraryArtistsResultImpl(account)
+    suspend fun setArtistSubscribed(channelId: String, subscribed: Boolean): Boolean = setArtistSubscribedImpl(channelId, subscribed)
+    suspend fun setAlbumSaved(playlistId: String, saved: Boolean): Boolean = setAlbumSavedImpl(playlistId, saved)
+    suspend fun fetchAlbumPlaylistId(browseId: String): String? = fetchAlbumPlaylistIdImpl(browseId)
     suspend fun setVideoLike(videoId: String, liked: Boolean, account: YtConnection): Boolean =
         setVideoLiked(videoId, liked, account)
     suspend fun getYouTubeLikeStatus(videoId: String): Boolean? = getYouTubeLikeStatusImpl(videoId)
@@ -1644,14 +1653,14 @@ class InnerTubeMusicApi @Inject constructor(
         val finalResults = candidates
             .distinctBy { it.videoId }
             .filter { it.videoId.isNotBlank() }
-            .sortedWith(
-                compareByDescending<YouTubeMusicTrack> {
-                    val isYtMusicThumb = it.artworkUrl?.let { url ->
-                        (url.contains("googleusercontent.com") || url.contains("ggpht.com")) && !url.contains("ytimg.com")
-                    } ?: false
-                    (if (isYtMusicThumb) 2 else 0) + (if (!it.album.isNullOrBlank()) 1 else 0)
+            .let { tracks ->
+                // YTM already ranked the Songs filter: re-sorting sank new songs whose row has no
+                // album yet. Only the unfiltered fallback mixes in videos that need demoting.
+                if (filtered.isNotEmpty()) tracks else tracks.sortedByDescending {
+                    (if (com.lastwave.app.data.artwork.ArtworkNormalizer.isYtMusicThumbnail(it.artworkUrl)) 2 else 0) +
+                        (if (!it.album.isNullOrBlank()) 1 else 0)
                 }
-            )
+            }
             .take(limit)
         if (prefetchStreams) finalResults.take(2).forEach { prefetchStream(it.videoId) }
         finalResults
@@ -2488,6 +2497,7 @@ class InnerTubeMusicApi @Inject constructor(
             tracks = tracks,
             otherAlbums = otherAlbums.distinctBy { it.browseId.ifBlank { it.title } },
             releaseType = releaseType,
+            playlistId = extractAlbumPlaylistId(root),
         )
     }
 
@@ -3427,6 +3437,8 @@ class InnerTubeMusicApi @Inject constructor(
         internal const val MUSIC_VIDEO_TYPE_OMV = "MUSIC_VIDEO_TYPE_OMV"
         internal val VIDEO_ID_PATTERN = Regex("[A-Za-z0-9_-]{11}")
         const val LIBRARY_PLAYLISTS_BROWSE_ID = "FEmusic_liked_playlists"
+        const val LIBRARY_ALBUMS_BROWSE_ID = "FEmusic_liked_albums"
+        const val LIBRARY_ARTISTS_BROWSE_ID = "FEmusic_library_corpus_artists"
         const val YT_HISTORY_BROWSE_ID = "FEmusic_history"
         const val YT_LIKED_BROWSE_ID = "VLLM"
         const val YT_HOME_BROWSE_ID = "FEmusic_home"

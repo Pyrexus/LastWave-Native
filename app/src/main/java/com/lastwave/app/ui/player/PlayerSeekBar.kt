@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.theme.LiquidSlider
 import com.lastwave.app.ui.theme.LocalIosTheme
 import androidx.compose.ui.graphics.drawscope.clipRect
 import com.lastwave.app.data.local.SeekbarStyle
@@ -49,7 +50,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
@@ -185,7 +185,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.SuggestionChipDefaults
@@ -286,18 +285,14 @@ import com.lastwave.app.playback.isSpatialAudioCodec
 import com.lastwave.app.playback.qualityBadgeLabel
 import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.combine
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
 import com.lastwave.app.ui.common.ExpressiveMotion
 import com.lastwave.app.ui.common.PlaylistCover
@@ -322,48 +317,20 @@ import com.lastwave.app.ui.theme.Backdrop
 import com.lastwave.app.ui.theme.rememberLayerBackdrop
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.scale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import java.nio.IntBuffer
 import kotlin.time.Duration.Companion.seconds
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 
 internal enum class SeekDirection { REWIND, FORWARD }
-
-// Draw only the visible track. The existing transparent Slider owns drag, keyboard,
-// accessibility, haptics and seek commits, including when playback is paused.
-@Composable
-private fun IosProgressTrack(
-    progress: () -> Float,
-    ink: Color,
-    dragging: Boolean,
-    enabled: Boolean,
-    modifier: Modifier,
-) {
-    val thickness = animateDpAsState(if (dragging) 10.dp else 7.dp, label = "seekThickness")
-    Canvas(modifier) {
-        val height = thickness.value.toPx()
-        val top = Offset(0f, (size.height - height) / 2f)
-        val track = Size(size.width, height)
-        val radius = CornerRadius(height / 2f)
-        drawRoundRect(ink.copy(alpha = if (enabled) 0.22f else 0.12f), top, track, radius)
-        clipRect(right = progress().coerceIn(0f, 1f) * size.width) {
-            drawRoundRect(ink.copy(alpha = if (enabled) 0.94f else 0.34f), top, track, radius)
-        }
-    }
-}
-
 
 @Composable
 internal fun PlayerProgressSlider(
@@ -427,12 +394,7 @@ internal fun PlayerProgressSlider(
                     secondaryColor = secondaryColor,
                     tertiaryColor = tertiaryColor,
                     modifier = Modifier.fillMaxSize(),
-                ) else if (LocalIosTheme.current && com.lastwave.app.ui.skin.LocalSkin.current == null) {
-                    IosProgressTrack(
-                        { fraction }, playerForeground, dragged, enabled,
-                        Modifier.fillMaxSize(),
-                    )
-                } else Canvas(modifier = Modifier.fillMaxSize()) {
+                ) else if (com.lastwave.app.ui.skin.LocalSkin.current != null) Canvas(modifier = Modifier.fillMaxSize()) {
                 val width = size.width
                 val centerY = size.height / 2f
 
@@ -541,8 +503,8 @@ internal fun PlayerProgressSlider(
                 )
             }
 
-            // Transparent Material Slider preserves seeking and accessibility.
-            Slider(
+            // Use live progress for the standard rail and preserve the chosen custom track.
+            LiquidSlider(
                 value = current,
                 onValueChange = onValueChange,
                 onValueChangeFinished = onValueChangeFinished,
@@ -550,18 +512,9 @@ internal fun PlayerProgressSlider(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 modifier = Modifier.fillMaxSize(),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.Transparent,
-                    activeTrackColor = Color.Transparent,
-                    inactiveTrackColor = Color.Transparent,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                    disabledThumbColor = Color.Transparent,
-                    disabledActiveTrackColor = Color.Transparent,
-                    disabledInactiveTrackColor = Color.Transparent,
-                    disabledActiveTickColor = Color.Transparent,
-                    disabledInactiveTickColor = Color.Transparent,
-                ),
+                externalTrack = effectiveStyle == SeekbarStyle.WAVY || com.lastwave.app.ui.skin.LocalSkin.current != null,
+                progress = { fraction },
+                colors = SliderDefaults.colors(activeTrackColor = primary, inactiveTrackColor = inactive),
             )
             }
         }
@@ -694,9 +647,14 @@ internal fun SeekBar(
     secondaryColor: Color = MaterialTheme.colorScheme.secondary,
     tertiaryColor: Color = MaterialTheme.colorScheme.tertiary,
     telemetry: com.lastwave.app.playback.automix.api.DeckBlendTelemetry = com.lastwave.app.playback.automix.api.DeckBlendTelemetry(),
+    centerBadge: (@Composable () -> Unit)? = null,
 ) {
     val playerForeground = LocalPlayerForeground.current
     val effectiveStyle = if (seekbarStyle != SeekbarStyle.DEFAULT) seekbarStyle else if (wavyEnabled) SeekbarStyle.WAVY else SeekbarStyle.DEFAULT
+    val iosStyle = effectiveStyle != SeekbarStyle.WAVEFORM &&
+        effectiveStyle != SeekbarStyle.WAVY &&
+        LocalIosTheme.current &&
+        com.lastwave.app.ui.skin.LocalSkin.current == null
     val progress = rememberThrottledProgress(progressState, fallbackDurationMs)
     val progressFraction = progress.fraction
     val sliderFraction = progress.sliderFraction
@@ -778,7 +736,7 @@ internal fun SeekBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(if (iosStyle) 36.dp else 44.dp)
                 .onSizeChanged { barWidthPx.intValue = it.width },
             contentAlignment = Alignment.Center,
         ) {
@@ -823,12 +781,7 @@ internal fun SeekBar(
                     secondaryColor = secondaryColor,
                     tertiaryColor = tertiaryColor,
                     modifier = Modifier.fillMaxWidth().height(44.dp),
-                ) else if (LocalIosTheme.current && com.lastwave.app.ui.skin.LocalSkin.current == null) {
-                    IosProgressTrack(
-                        { dragFraction ?: progressFraction.floatValue }, playerForeground, isInteracting || dragFraction != null, boundedDurationMs > 0L,
-                        Modifier.fillMaxWidth().height(44.dp),
-                    )
-                } else Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
+                ) else if (com.lastwave.app.ui.skin.LocalSkin.current != null) Canvas(modifier = Modifier.fillMaxWidth().height(44.dp)) {
                 // Draw-phase read: the 60 ms tick invalidates draw without a recomposition.
                 val fraction = (dragFraction ?: progressFraction.floatValue).coerceIn(0f, 1f)
                 val width = size.width
@@ -898,8 +851,8 @@ internal fun SeekBar(
                 )
             }
 
-            // Invisible Material interaction layer: custom visuals, reliable seeking semantics.
-            Slider(
+            // Sample the fast clock in the visual layer only.
+            LiquidSlider(
                 value = sliderValue,
                 onValueChange = {
                     scrubHaptics.onScrub(it)
@@ -922,23 +875,14 @@ internal fun SeekBar(
                 enabled = boundedDurationMs > 0L,
                 interactionSource = seekInteraction,
                 modifier = Modifier.fillMaxSize(),
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.Transparent,
-                    activeTrackColor = Color.Transparent,
-                    inactiveTrackColor = Color.Transparent,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                    disabledThumbColor = Color.Transparent,
-                    disabledActiveTrackColor = Color.Transparent,
-                    disabledInactiveTrackColor = Color.Transparent,
-                    disabledActiveTickColor = Color.Transparent,
-                    disabledInactiveTickColor = Color.Transparent,
-                ),
+                externalTrack = effectiveStyle == SeekbarStyle.WAVY || com.lastwave.app.ui.skin.LocalSkin.current != null,
+                progress = { dragFraction ?: progressFraction.floatValue },
+                colors = SliderDefaults.colors(activeTrackColor = effectivePrimary, inactiveTrackColor = inactiveColor),
             )
             }
         }
 
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(if (iosStyle) 0.dp else 2.dp))
 
         // Time labels: update once per second (or live while dragging).
         val durationSecond = boundedDurationMs / 1000L
@@ -950,21 +894,51 @@ internal fun SeekBar(
         val formattedRemaining = remember(remainingSecond, boundedDurationMs) {
             if (boundedDurationMs > 0L) "\u2212${formatTime(remainingSecond * 1000L)}" else "--:--"
         }
+        val activeScrub = isInteracting || dragFraction != null
+        val iosTimeAlpha by animateFloatAsState(
+            targetValue = if (activeScrub) 0.90f else 0.58f,
+            animationSpec = tween(160),
+            label = "iosTimeAlpha",
+        )
+        val timeStyle = if (iosStyle) {
+            MaterialTheme.typography.labelSmall.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                letterSpacing = 0.sp,
+                fontFeatureSettings = "tnum",
+            )
+        } else if (isTranslucent) {
+            MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
+        } else {
+            MaterialTheme.typography.labelMedium
+        }
+        val timeColor = if (iosStyle) playerForeground.copy(alpha = iosTimeAlpha) else textColor
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 4.dp),
+                .then(if (iosStyle) Modifier else Modifier.padding(horizontal = 4.dp)),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = formattedElapsed,
-                style = if (isTranslucent) MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.labelMedium,
-                color = textColor,
+                style = timeStyle,
+                color = timeColor,
+                maxLines = 1,
             )
+            if (iosStyle && centerBadge != null) {
+                Box(
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    centerBadge()
+                }
+            }
             Text(
                 text = formattedRemaining,
-                style = if (isTranslucent) MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.labelMedium,
-                color = textColor,
+                style = timeStyle,
+                color = timeColor,
+                maxLines = 1,
             )
         }
     }

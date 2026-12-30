@@ -795,6 +795,20 @@ object SettingsSearchIndex {
             )
             add(
                 SettingsEntry(
+                    id = "appearance.performance_mode",
+                    title = "Performance Mode",
+                    subtitle = "Reduce live blur, animated artwork and decorative effects",
+                    keywords = listOf("performance", "battery", "jank", "reduce motion", "blur", "glass", "canvas"),
+                    icon = Icons.Rounded.Bolt,
+                    iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                    parentTab = SettingsTab.APPEARANCE,
+                    section = "Appearance",
+                    type = EntryType.TOGGLE,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "appearance.liquid_glass",
                     title = "Liquid Glass",
                     subtitle = "Dynamic translucent frosted glass backgrounds and blur effects",
@@ -868,7 +882,7 @@ object SettingsSearchIndex {
                     title = "App Font",
                     subtitle = "Choose a font with live preview, including iOS style",
                     keywords = listOf(
-                        "font", "typeface", "typography", "text style", "custom font", "app font", "import font", "local font", "ttf", "otf",
+                        "font", "typeface", "typography", "text style", "app font",
                         "lettering", "outfit", "inter", "nunito", "montserrat", "rubik", "dm sans",
                         "manrope", "jakarta", "raleway", "space grotesk", "work sans", "ibm plex",
                         "red hat", "quicksand", "fraunces", "playfair", "space mono", "bricolage",

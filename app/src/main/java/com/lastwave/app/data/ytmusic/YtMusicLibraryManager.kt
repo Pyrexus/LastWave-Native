@@ -403,6 +403,11 @@ class YtMusicLibraryManager @Inject constructor(
         refreshDetailFromNetwork(localId, onUpdate)
     }
 
+    // Called on IO. Shuffling already-synced music must never wait for a network refresh.
+    internal fun cachedShuffleDetail(localId: Long): SavedPlaylist? =
+        details[localId]?.takeIf { it.tracks.isNotEmpty() }
+            ?: readFromDiskCache(localId)?.also { details.putIfAbsent(localId, it) }
+
     private suspend fun refreshDetailFromNetwork(
         localId: Long,
         onUpdate: ((SavedPlaylist) -> Unit)? = null,

@@ -53,7 +53,7 @@ private const val TriggerFraction = 0.22f
 private const val MaxFraction = 0.4f
 
 /**
- * Swipe a track row to the right to queue it after the current song; null turns the gesture off.
+ * Swipe a track row to the right to play it next, ahead of queued songs; null turns the gesture off.
  * Only rightward drags are claimed, so leftward ones still reach a surrounding pager.
  */
 @Composable
@@ -69,7 +69,7 @@ fun Modifier.swipeToQueue(track: (() -> PlayableTrack)?): Modifier {
     val revealed by remember { derivedStateOf { offset > 0f } }
     val icon = when {
         !revealed -> null
-        LocalIosTheme.current -> painterResource(R.drawable.ic_cupertino_play_skip_forward_outline)
+        LocalIosTheme.current -> painterResource(R.drawable.ic_cupertino_queue_plus)
         else -> rememberVectorPainter(Icons.Rounded.QueuePlayNext)
     }
     val colors = MaterialTheme.colorScheme
@@ -94,8 +94,8 @@ fun Modifier.swipeToQueue(track: (() -> PlayableTrack)?): Modifier {
                     armed = nowArmed
                 }
                 if (released && armed) {
-                    player.queueAfterCurrent(latestTrack())
-                    Toast.makeText(context, context.getString(R.string.feed_added_to_queue_toast, 1), Toast.LENGTH_SHORT).show()
+                    player.playNext(latestTrack())
+                    Toast.makeText(context, context.getString(R.string.pl_value_queued_next, "1"), Toast.LENGTH_SHORT).show()
                 }
                 settling = scope.launch { animate(offset, 0f) { value, _ -> offset = value.coerceAtLeast(0f) } }
             }
@@ -150,7 +150,8 @@ internal fun Modifier.trackClicks(
             }
         }
     }
-    return trackGestures(playNext, interactionSource, indication, role, onLongClick, onClick)
+    val anchor = if (playNext != null) com.lastwave.app.ui.feed.LocalSongTipAnchor.current else null
+    return then(anchor?.invoke() ?: Modifier).trackGestures(playNext, interactionSource, indication, role, onLongClick, onClick)
 }
 
 @Composable

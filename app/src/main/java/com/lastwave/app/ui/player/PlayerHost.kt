@@ -337,6 +337,7 @@ enum class FullPlayerTab {
     QUEUE
 }
 
+internal val LocalPlayerOpen = compositionLocalOf { false }
 val LocalMusicPlayer = staticCompositionLocalOf<MusicPlayer> {
     error("MusicPlayer is only available inside PlayerHost")
 }
@@ -656,7 +657,7 @@ fun PlayerHost(
     val glassMorphStartColor = remember(isDark) {
         if (isDark) Color.Black.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.34f)
     }
-    val glassMorphEndColor = MaterialTheme.colorScheme.surface
+    val morphEndColor = MaterialTheme.colorScheme.surface
 
     val bottomNavSlot = remember { mutableStateOf<BottomNavigationContent>({ _ -> }) }
     // Off: progress stays at 0, which is the classic full bar + full mini player layout.
@@ -682,7 +683,7 @@ fun PlayerHost(
         when {
             skinNav != null -> skinNav.clearance.dp
             LocalLiquidTabsNavBar.current || LocalLiquidGlass.current -> 84.dp
-            material3NavigationEnabled || (com.lastwave.app.ui.theme.LocalIosTheme.current && !LocalLiquidGlass.current) -> 84.dp
+            material3NavigationEnabled -> 84.dp
             !LocalLiquidGlass.current -> 94.dp
             else -> 80.dp
         }
@@ -692,6 +693,7 @@ fun PlayerHost(
     SupportPromptHost(artworkVisible = expanded && currentTab == FullPlayerTab.NOW_PLAYING && !playerLyrics) {
     CompositionLocalProvider(
         LocalMusicPlayer provides viewModel.player,
+        LocalPlayerOpen provides playerOpen,
         LocalAddToPlaylist provides requestAddToPlaylist,
         LocalPlayerViewModel provides viewModel,
         LocalMiniPlayerScrollClearance provides if (miniPlayerInUse) 98.dp else 0.dp,
@@ -764,9 +766,9 @@ fun PlayerHost(
                             miniCardBounds = rootBounds.translate(-hostOrigin)
                         }
                     },
-                    onExpandDragStart = if (miniGlass) onExpandDragStart else null,
-                    onExpandDragDelta = if (miniGlass) onExpandDragDelta else null,
-                    onExpandDragEnd = if (miniGlass) onExpandDragEnd else null,
+                    onExpandDragStart = onExpandDragStart,
+                    onExpandDragDelta = onExpandDragDelta,
+                    onExpandDragEnd = onExpandDragEnd,
                     compactProgress = chromeCollapse.progress,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -845,14 +847,10 @@ fun PlayerHost(
                             clip = morphing
                         }
                         .drawBehind {
-                            // Blend from the translucent glass tint into the full player surface in Liquid Glass mode.
+                            // Blend smoothly from the mini-player's starting surface/glass tint into the full player surface.
                             if (!playerSettled) {
-                                val color = if (miniGlass) {
-                                    lerp(glassMorphStartColor, glassMorphEndColor, playerExpansion.value.coerceIn(0f, 1f))
-                                } else {
-                                    morphCardColor
-                                }
-                                drawRect(color)
+                                val startColor = if (miniGlass) glassMorphStartColor else morphCardColor
+                                drawRect(lerp(startColor, morphEndColor, playerExpansion.value.coerceIn(0f, 1f)))
                             }
                         },
                 ) {
@@ -1026,7 +1024,8 @@ private fun ExpandedPlayerPages(
     val state by viewModel.fullPlayerState.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
     val lyricsProviderStatuses by viewModel.lyricsProviderStatuses.collectAsStateWithLifecycle()
-    val canvas by viewModel.canvasState.collectAsStateWithLifecycle()
+    val policy = com.lastwave.app.ui.theme.LocalRenderingPolicy.current
+    val canvas = if (policy.animatedArt) viewModel.canvasState.collectAsStateWithLifecycle().value else null
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val likedTrackKeys by viewModel.likedTrackKeys.collectAsStateWithLifecycle()
     val currentTrack = state.current
@@ -1054,7 +1053,7 @@ private fun ExpandedPlayerPages(
             onCollapse = onCollapse,
             isOpen = isOpen,
             lyrics = com.lastwave.app.ui.skin.SkinLyricsSource(lyricsState, lyricsOffsetMs, settings.translationLanguage, settings.lyricsFontScale),
-            media = com.lastwave.app.ui.skin.SkinMediaInputs(canvas, settings.canvasEnabled, settings.canvasOverCellular),
+            media = com.lastwave.app.ui.skin.SkinMediaInputs(canvas, policy.animatedArt && settings.canvasEnabled, settings.canvasOverCellular),
         )
         return
     }
@@ -1131,7 +1130,7 @@ private fun ExpandedPlayerPages(
         showSongVideoSwitch = settings.showSongVideoSwitch,
         nowPlayingMonetMode = settings.nowPlayingMonetMode,
         nowPlayingMonetColorHex = settings.nowPlayingMonetColorHex,
-        rotatingBackgroundEnabled = settings.rotatingBackgroundEnabled,
+        rotatingBackgroundEnabled = policy.animatedArt && settings.rotatingBackgroundEnabled,
         fluidBeatSyncEnabled = settings.fluidBeatSyncEnabled,
         lyricsOffsetMs = lyricsOffsetMs,
         onSetLyricsOffsetMs = viewModel::setLyricsOffsetMs,
@@ -1144,9 +1143,9 @@ private fun ExpandedPlayerPages(
         alwaysRomanizeLyrics = settings.alwaysRomanizeLyrics,
         nowPlayingMiniLyricsEnabled = settings.nowPlayingMiniLyricsEnabled,
         canvas = canvas,
-        canvasEnabled = settings.canvasEnabled,
+        canvasEnabled = policy.animatedArt && settings.canvasEnabled,
         canvasFullBleedEnabled = settings.canvasFullBleed,
-        canvasGradientBlurEnabled = settings.canvasGradientBlurEnabled,
+        canvasGradientBlurEnabled = policy.liveGlass && settings.canvasGradientBlurEnabled,
         currentTab = currentTab,
         onTabChange = onTabChange,
         playerLyrics = playerLyrics,

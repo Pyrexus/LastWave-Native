@@ -1,5 +1,7 @@
 package com.lastwave.app.ui.theme
 
+import com.lastwave.app.ui.settings.filledSettingsSymbol
+import com.lastwave.app.ui.shell.flatNavigation
 import androidx.compose.ui.unit.dp
 import com.lastwave.app.ui.navigation.previewEntryId
 import com.lastwave.app.ui.navigation.Screen
@@ -76,6 +78,55 @@ class IosThemeTest {
         withPreferences { assertThat(it.prefs.first()).isEqualTo(original) }
     }
 
+    @Test fun performanceModePreservesAppearanceOnDiskAndRestoresEffects() = runBlocking {
+        val original = withPreferences { prefs ->
+            assertThat(prefs.prefs.first().performanceMode).isFalse()
+            prefs.setIosTheme(true)
+            prefs.setLiquidGlass(true)
+            prefs.setLiquidTabsNavBar(true)
+            prefs.setMd3NavBar(true)
+            prefs.setPredictiveBackBlur(true)
+            val saved = prefs.prefs.first()
+            prefs.setPerformanceMode(true)
+            saved
+        }
+        withPreferences { prefs ->
+            val state = prefs.prefs.first()
+            assertThat(state).isEqualTo(original.copy(performanceMode = true))
+            val policy = RenderingPolicy.forMode(state.performanceMode)
+            assertThat(policy.liveGlass || policy.animatedArt || policy.decorativeMotion).isFalse()
+            prefs.setPerformanceMode(false)
+        }
+        withPreferences { prefs ->
+            val state = prefs.prefs.first()
+            assertThat(state).isEqualTo(original)
+            val policy = RenderingPolicy.forMode(state.performanceMode)
+            assertThat(policy.liveGlass && policy.animatedArt && policy.decorativeMotion).isTrue()
+        }
+        val entry = FuzzyMatcher.search("Performance Mode", SettingsSearchIndex.allEntries).first().entry
+        assertThat(entry.id).isEqualTo("appearance.performance_mode")
+        assertThat(getTargetSectionIndex(entry.id)).isEqualTo(0)
+    }
+
+    @Test fun iosUsesTheFlatBarOnlyWithAllThreeStyleSwitchesOff() {
+        for (mask in 0..7) {
+            val material = mask and 1 != 0
+            val tabs = mask and 2 != 0
+            val glass = mask and 4 != 0
+            assertThat(flatNavigation(true, material, tabs, glass)).isEqualTo(mask == 0)
+            assertThat(flatNavigation(false, material, tabs, glass)).isEqualTo(!material)
+            assertThat(navigationStyle(material, tabs, glass).liquid).isEqualTo(tabs || glass)
+        }
+    }
+
+    @Test fun settingsOnlySymbolsAreDistinctAndKeepBrandFallback() {
+        val names = listOf("Group", "Computer", "Extension", "Hub", "Devices", "Storefront", "GraphicEq", "Backup")
+        val glyphs = names.mapNotNull(::filledSettingsSymbol)
+        assertThat(glyphs.distinct()).hasSize(names.size)
+        assertThat(filledSettingsSymbol("Group")).isNotEqualTo(cupertinoSymbol("Group"))
+        assertThat(filledSettingsSymbol("LastWave")).isNull()
+    }
+
     @Test fun searchableInFirstAppearanceGroup() {
         val result = FuzzyMatcher.search("iOS theme", SettingsSearchIndex.allEntries).first().entry
         assertThat(result.id).isEqualTo("appearance.ios_theme")
@@ -91,8 +142,8 @@ class IosThemeTest {
             .isEqualTo(R.drawable.ic_cupertino_collection)
         assertThat(cupertinoSymbol(Icons.Rounded.Leaderboard.name.substringAfterLast('.'), navigationTab = true))
             .isEqualTo(R.drawable.ic_cupertino_statistics)
-        assertThat(cupertinoSymbol("SkipNext")).isEqualTo(R.drawable.ic_cupertino_play_skip_forward)
-        assertThat(cupertinoSymbol("SkipPrevious")).isEqualTo(R.drawable.ic_cupertino_play_skip_back)
+        assertThat(cupertinoSymbol("SkipNext")).isEqualTo(R.drawable.ic_cupertino_play_forward)
+        assertThat(cupertinoSymbol("SkipPrevious")).isEqualTo(R.drawable.ic_cupertino_play_back)
         assertThat(cupertinoSymbol("HiResLossless")).isNull()
     }
 
@@ -107,7 +158,7 @@ class IosThemeTest {
         assertThat(ios.headlineMedium.fontWeight?.weight).isEqualTo(720)
         assertThat(ios.titleMedium.fontFamily).isEqualTo(ios.bodyMedium.fontFamily)
         assertThat(ios.headlineLarge.fontFamily).isNotEqualTo(ios.bodyMedium.fontFamily)
-        assertThat(ios.labelLarge.fontFamily).isNotEqualTo(ios.bodyMedium.fontFamily)
+        assertThat(ios.labelLarge.fontFamily).isEqualTo(ios.bodyMedium.fontFamily)
         assertThat(appTypography(font, bold = true, iosTheme = true).headlineLarge.fontWeight?.weight).isEqualTo(880)
         assertThat(appTypography(font, bold = false, iosTheme = false)).isSameInstanceAs(material)
         for (custom in listOf(AppFont.SYSTEM, AppFont.INTER)) {
@@ -147,6 +198,19 @@ class IosThemeTest {
         }
     }
 
+    @Test fun selectorsSeparateFloatingRowsInBothThemesAndBlackLevels() {
+        val light = lightColorScheme()
+        val dark = androidx.compose.material3.darkColorScheme()
+        for (scheme in listOf(light, dark, dark.amoledLayers(), light.iosSurfaces(false, false),
+            dark.iosSurfaces(true, false), dark.iosSurfaces(true, true).amoledLayers())) {
+            val panel = if (scheme.background == Color.Black) scheme.oledPanel else scheme.surfaceContainerLow
+            assertThat(scheme.floatingSegment).isNotEqualTo(panel)
+            val ink = scheme.onSurface.luminance()
+            val fill = scheme.floatingSegment.luminance()
+            assertThat((maxOf(ink, fill) + 0.05f) / (minOf(ink, fill) + 0.05f)).isGreaterThan(4.5f)
+        }
+    }
+
     @Test fun widgetTargetsTheActivityForEachLauncherAlias() {
         for (icon in AppIcon.entries) {
             assertThat(AppIconManager.launchActivity(icon).name)
@@ -163,6 +227,23 @@ class IosThemeTest {
         assertThat(navigationStyle(true, false, true)).isEqualTo(NavigationStyle.COMPACT_LIQUID)
         assertThat(compactTabsWidth(600.dp, 3)).isEqualTo(304.dp)
         assertThat(compactTabsWidth(280.dp, 3)).isEqualTo(280.dp)
+    }
+
+    @Test fun songTipIsCappedAcrossRecreationAndDismissStopsFutureOffers() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val store = PreferenceDataStoreFactory.create(scope = scope) { File(files.root, "tips.preferences_pb") }
+            fun reopened() = SettingsPreferences(store, io.mockk.mockk<android.content.Context>(relaxed = true))
+            repeat(5) { assertThat(reopened().claimPlayNextTip()).isTrue() }
+            assertThat(reopened().claimPlayNextTip()).isFalse()
+            val fresh = PreferenceDataStoreFactory.create(scope = scope) { File(files.root, "dismiss.preferences_pb") }
+            val prefs = SettingsPreferences(fresh, io.mockk.mockk<android.content.Context>(relaxed = true))
+            assertThat(prefs.claimPlayNextTip()).isTrue()
+            prefs.dismissPlayNextTip()
+            assertThat(prefs.claimPlayNextTip()).isFalse()
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+        }
     }
 
     @Test fun localFontPlaybackAndNavigationSurviveReopening() = runBlocking {

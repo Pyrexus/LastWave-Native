@@ -2,6 +2,9 @@
 
 package com.lastwave.app.ui.player
 
+import com.lastwave.app.ui.theme.floatingGlass
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.consumeWindowInsets
 import com.lastwave.app.ui.theme.LocalIosTheme
 import com.lastwave.app.ui.common.ExplicitTitle
 import com.lastwave.app.ui.common.explicitTitleWidth
@@ -315,18 +318,14 @@ import com.lastwave.app.playback.isSpatialAudioCodec
 import com.lastwave.app.playback.qualityBadgeLabel
 import com.lastwave.app.playback.SignalPathReport
 import com.lastwave.app.playback.PlaybackProgressState
-import androidx.hilt.navigation.compose.hiltViewModel
 import com.lastwave.app.data.artwork.ArtworkNormalizer
 import com.lastwave.app.playback.PlayableTrack
 import com.lastwave.app.playback.toGeneratedTrack
 import com.lastwave.app.playback.resolve.MetadataLog
 import com.lastwave.app.ui.common.ArtworkImage
 import com.lastwave.app.ui.common.ArtworkViewModel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.combine
 import com.lastwave.app.ui.common.ExpressiveInlineLoadingIndicator
 import com.lastwave.app.ui.common.ExpressiveMotion
 import com.lastwave.app.ui.support.LocalSupportPrompt
@@ -356,20 +355,15 @@ import com.lastwave.app.ui.theme.Backdrop
 import com.lastwave.app.ui.theme.rememberLayerBackdrop
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.scale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import java.nio.IntBuffer
 import kotlin.time.Duration.Companion.seconds
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 
 @Composable
@@ -441,7 +435,8 @@ internal fun FullPlayer(
     )
     val haptics = LocalHapticFeedback.current
     val windowActive = rememberPlayerWindowActive()
-    val ambientActive = com.lastwave.app.ui.common.LocalAmbientAnimationsActive.current
+    val motion = com.lastwave.app.ui.theme.LocalRenderingPolicy.current.decorativeMotion
+    val ambientActive = com.lastwave.app.ui.common.LocalAmbientAnimationsActive.current && motion
     val reduceMotion = rememberPlayerReduceMotion()
     val unlikeOverlayActive = isOpen && ambientActive && !reduceMotion
     val trackKey = lyricsTrackKey(track)
@@ -502,7 +497,7 @@ internal fun FullPlayer(
     var videoFullBleedOverride by remember(entry, musicVideoFullBleed) { mutableStateOf<Boolean?>(null) }
     val effectiveVideoFullBleed = videoFullBleedOverride ?: musicVideoFullBleed
     var isVideoFullscreen by remember(entry) { mutableStateOf(false) }
-    val videoFullscreenActive = isVideoFullscreen && showSyncedVideo
+    val videoFullscreenActive = isVideoFullscreen && showSyncedVideo && currentTab != FullPlayerTab.QUEUE
     val isFullBleedVideo = showSyncedVideo && effectiveVideoFullBleed && !videoFullscreenActive
     val isVideoActive = showSyncedVideo && !effectiveVideoFullBleed && !videoFullscreenActive
 
@@ -585,12 +580,13 @@ internal fun FullPlayer(
     }
     var showTrackMenu by remember(track.videoId, track.title) { mutableStateOf(false) }
     val showHeader = !lyricsFullscreen &&
+        currentTab != FullPlayerTab.QUEUE &&
         (currentTab != FullPlayerTab.LYRICS || lyricsControlsVisible || showLyricsOffsetDialog || showTrackMenu) &&
         (currentTab != FullPlayerTab.NOW_PLAYING || headerControlsVisible)
     val hiddenSystemBars = when {
         !isOpen -> 0
         lyricsFullscreen || videoFullscreenActive -> WindowInsetsCompat.Type.systemBars()
-        !showHeader -> WindowInsetsCompat.Type.statusBars()
+        !showHeader && currentTab != FullPlayerTab.QUEUE -> WindowInsetsCompat.Type.statusBars()
         else -> 0
     }
     val view = LocalView.current
@@ -686,17 +682,22 @@ internal fun FullPlayer(
     val context = LocalContext.current
     val artworkViewModel: ArtworkViewModel = hiltViewModel()
     val artworkKey = remember(track.title, track.artist) { ArtworkNormalizer.cacheKey(track.title, track.artist) }
-    val onlineAmbientUrl by remember(artworkKey) {
-        artworkViewModel.resolved.map { it[artworkKey] }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[artworkKey])
+    val onlineAmbientUrl = androidx.compose.runtime.key(artworkKey) {
+        val current by remember(artworkKey) {
+            artworkViewModel.resolved.map { it[artworkKey] }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = artworkViewModel.resolved.value[artworkKey])
+        current
+    }
     // Local songs: the cover embedded in the user's file wins over online art.
     val resolvedAmbientUrl = if (track.artworkUrl?.startsWith("file://") == true) null else onlineAmbientUrl
 
-    var ambientPrimary by remember(track.videoId, track.artworkUrl, track.title, track.artist) { mutableStateOf<Color?>(null) }
-    LaunchedEffect(track.videoId, track.artworkUrl, track.title, track.artist, resolvedAmbientUrl) {
-        val url = resolvedAmbientUrl?.takeIf { it.isNotBlank() }
-            ?: ArtworkNormalizer.upscaleYoutubeArtwork(track.artworkUrl)?.takeIf { it.isNotBlank() }
-            ?: return@LaunchedEffect
+    val darkMonet = nowPlayingBackgroundStyle == NowPlayingBackgroundStyle.MONET_COLORS
+    val cover = ArtworkNormalizer.upscaleYoutubeArtwork(track.artworkUrl)?.takeIf { it.isNotBlank() }
+    // A resolved album image may be shared by several recordings. Prefer this track's own cover.
+    val paletteUrl = if (darkMonet) cover ?: resolvedAmbientUrl else resolvedAmbientUrl ?: cover
+    var ambientPrimary by remember(track.videoId, paletteUrl, track.title, track.artist) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(track.videoId, track.title, track.artist, paletteUrl) {
+        val url = paletteUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         val cached = ambientPaletteCache.get(url)
         if (cached != null) {
             ambientPrimary = cached
@@ -727,7 +728,7 @@ internal fun FullPlayer(
     )
 
     val isSolidBg = nowPlayingBackgroundStyle == NowPlayingBackgroundStyle.SOLID
-    val isMonetColorsBg = nowPlayingBackgroundStyle == NowPlayingBackgroundStyle.MONET_COLORS
+    val isMonetColorsBg = darkMonet
     val hasTonalControls = isSolidBg || isMonetColorsBg
     val isMonetBg = nowPlayingBackgroundStyle == NowPlayingBackgroundStyle.MONET_DYNAMIC
 
@@ -744,7 +745,8 @@ internal fun FullPlayer(
     val artworkSeedHex = remember(solidSeed) {
         String.format("#%06X", 0xFFFFFF and solidSeed.toArgb())
     }
-    val monetScheme = remember(nowPlayingMonetMode, nowPlayingMonetColorHex, artworkSeedHex, context) {
+    // Dark tonal surfaces follow the track. Wallpaper/custom belong to Monet Dynamic.
+    val monetScheme = if (isMonetColorsBg) solidScheme else remember(nowPlayingMonetMode, nowPlayingMonetColorHex, artworkSeedHex, context) {
         when (nowPlayingMonetMode) {
             NowPlayingMonetMode.ARTWORK -> Md3SchemeBuilder.buildDarkScheme(
                 hex = artworkSeedHex,
@@ -811,7 +813,7 @@ internal fun FullPlayer(
         label = "playerSolidSurface",
     )
     val monetColorsSurface by animateColorAsState(
-        targetValue = lerp(monetScheme.surfaceContainerLow, monetScheme.primaryContainer, 0.34f),
+        targetValue = lerp(monetScheme.surfaceContainerLow, monetScheme.primaryContainer, 0.54f),
         animationSpec = tween(700),
         label = "playerMonetColorsSurface",
     )
@@ -981,7 +983,16 @@ internal fun FullPlayer(
         LocalLiquidGlassOverlayBackdrop provides if (fullGlass) playerBackdrop else null,
         LocalIsDarkTheme provides !isThemeLight,
         LocalPlayerForeground provides playerForeground,
-        LocalMonetUtilitySurface provides if (monetColorsBackgroundVisible) monetColorsSurface else null,
+        // The full-bleed hero covers the top. The utility rail still sits over the
+        // same bottom scrim even when the header uses white artwork controls.
+        LocalSelectedUtility provides if (com.lastwave.app.ui.skin.LocalSkin.current == null && !mediaBackgroundVisible) {
+            selectedUtility(controlSurface, activePaletteScheme.primary, LocalIosTheme.current, isSolidBg, isMonetColorsBg)
+        } else null,
+        LocalMonetUtilitySurface provides when {
+            monetColorsBackgroundVisible -> monetColorsSurface
+            solidBackgroundVisible && LocalIosTheme.current && com.lastwave.app.ui.skin.LocalSkin.current == null -> solidSurface
+            else -> null
+        },
         LocalPlayerButtonContainer provides if (!isControlsTranslucent) solidButtonContainerColor else null,
         LocalPlayerButtonContent provides if (!isControlsTranslucent) solidButtonContentColor else null,
         LocalCanvasMotionSource provides if (canvasMotionVisible || isFullBleedVideo) canvasMotionSource else null,
@@ -1448,17 +1459,37 @@ internal fun FullPlayer(
             Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = playerLyricsScrim.value) })
             // Bottom inset is applied per tab below, so the queue can run under the gesture pill.
             val showError = state.error != null && !lyricsFullscreen
-            val bottomInset = WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding()
+            val queueOpen = currentTab == FullPlayerTab.QUEUE
+            // One edge-to-edge surface behind the title, controls and rows. The captured
+            // artwork layer above is a sibling, so the queue never samples its own blur.
+            if (queueOpen) {
+                val surface = if (hasTonalControls) controlSurface else playerScheme.surfaceContainer
+                Box(Modifier.matchParentSize().then(
+                    if (fullGlass && playerBackdrop != null) {
+                        Modifier.floatingGlass(androidx.compose.ui.graphics.RectangleShape, playerBackdrop, surface)
+                    } else Modifier.background(surface),
+                ))
+            }
+            val queueInsets = WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility)
+                .union(WindowInsets.navigationBarsIgnoringVisibility)
+            val bottomInset = (if (queueOpen) queueInsets else WindowInsets.safeDrawing)
+                .asPaddingValues().calculateBottomPadding()
             val tabBottomInset = if (showError) 0.dp else bottomInset
             val playerContent: @Composable () -> Unit = {
             Column(
                 Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(
-                        // Keep artwork steady when only the status bar follows the header timeout.
-                        (if (lyricsFullscreen || videoFullscreenActive) WindowInsets.safeDrawing
-                        else WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility))
-                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    .then(
+                        if (queueOpen) {
+                            // This full-window overlay can inherit consumption from the outgoing tab.
+                            // Reserve the real cutout and bar space before measuring either header.
+                            val edges = queueInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                            Modifier.padding(edges.asPaddingValues()).consumeWindowInsets(edges)
+                        } else Modifier.windowInsetsPadding(
+                            (if (lyricsFullscreen || videoFullscreenActive) WindowInsets.safeDrawing
+                            else WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility))
+                                .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                        ),
                     ),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1676,6 +1707,7 @@ internal fun FullPlayer(
                             }
                         ),
                     transitionSpec = {
+                        if (!motion) return@AnimatedContent fadeIn(tween(95)) togetherWith fadeOut(tween(95))
                         // Matched fade durations keep both layers visible
                         // throughout the crossfade so the background never
                         // flashes through between cover and canvas/lyrics.
@@ -2342,6 +2374,11 @@ internal fun FullPlayer(
                                         }
                                     }
                                     Spacer(Modifier.height(10.dp))
+                                    val inlineIosBadge = seekbarStyle != SeekbarStyle.WAVEFORM &&
+                                        seekbarStyle != SeekbarStyle.WAVY &&
+                                        !wavySeekbarEnabled &&
+                                        LocalIosTheme.current &&
+                                        com.lastwave.app.ui.skin.LocalSkin.current == null
                                     SeekBar(
                                         progressState = progressState,
                                         isPlaying = state.isPlaying,
@@ -2355,18 +2392,32 @@ internal fun FullPlayer(
                                         secondaryColor = ambientColor,
                                         tertiaryColor = ambientColor,
                                         telemetry = state.deckBlendTelemetry,
+                                        centerBadge = if (inlineIosBadge) {
+                                            {
+                                                AppleMusicQualityBadge(
+                                                    state = state,
+                                                    signalPathFlow = player.signalPath,
+                                                    isTranslucent = isControlsTranslucent || showFullBleed,
+                                                    autoMixUi = autoMixUi,
+                                                    progressState = progressState,
+                                                    onClick = openBadge,
+                                                )
+                                            }
+                                        } else null,
                                     )
-                                    Spacer(Modifier.height(0.dp))
-                                    AppleMusicQualityBadge(
-                                        state = state,
-                                        signalPathFlow = player.signalPath,
-                                        isTranslucent = isControlsTranslucent || showFullBleed,
-                                        autoMixUi = autoMixUi,
-                                        progressState = progressState,
-                                        onClick = openBadge,
-                                        modifier = Modifier.offset(y = (-8).dp),
-                                    )
-                                    Spacer(Modifier.height(6.dp))
+                                    if (!inlineIosBadge) {
+                                        Spacer(Modifier.height(0.dp))
+                                        AppleMusicQualityBadge(
+                                            state = state,
+                                            signalPathFlow = player.signalPath,
+                                            isTranslucent = isControlsTranslucent || showFullBleed,
+                                            autoMixUi = autoMixUi,
+                                            progressState = progressState,
+                                            onClick = openBadge,
+                                            modifier = Modifier.offset(y = (-8).dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.height(if (inlineIosBadge) 18.dp else 6.dp))
                                     MainControls(state, player, isTranslucent = isControlsTranslucent, design = nowPlayingDesign)
                                     }
                                     Spacer(Modifier.height(14.dp))
@@ -2512,6 +2563,7 @@ internal fun FullPlayer(
                                 backgroundColor = Color.Transparent,
                                 resetKey = currentTab,
                                 cardBackgroundColor = MaterialTheme.colorScheme.surface,
+                                paintCardOnlyOverPreview = true,
                                 preview = { Box(Modifier.padding(bottom = tabBottomInset)) { nowPlaying() } },
                                 onBack = { onTabChange(FullPlayerTab.NOW_PLAYING) },
                             ) {
@@ -2519,6 +2571,8 @@ internal fun FullPlayer(
                                     state,
                                     player,
                                     bottomPadding = tabBottomInset,
+                                    onBack = { onTabChange(FullPlayerTab.NOW_PLAYING) },
+                                    sourceLabel = state.sourceLabel,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .nestedScroll(queuePullDown)
