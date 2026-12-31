@@ -107,11 +107,15 @@ class InnerTubeMusicApi @Inject constructor(
     internal val failedClientsUntil = ConcurrentHashMap<String, Long>()
     internal val lastResolvedStreams = ConcurrentHashMap<String, YouTubeAudioStream>()
     @Volatile internal var lastSuccessfulClientName: String? = null
+    @Volatile internal var visionOsCooldownUntilMs: Long = 0L
     internal val premiumState = YtPremiumState()
     @Volatile internal var lastVideoClientName: String? = null
     @Volatile internal var cachedVideoCipherContext: PlaybackCipherContext? = null
     @Volatile internal var cachedVideoCipherContextAtMs = 0L
-    @Volatile internal var webConfig: WebConfig? = null
+    internal val webConfigRef = java.util.concurrent.atomic.AtomicReference<WebConfig?>(null)
+    internal var webConfig: WebConfig?
+        get() = webConfigRef.get()
+        set(value) { webConfigRef.set(value) }
     private val homeBrowses = ConcurrentHashMap<String, Deferred<JsonObject>>()
 
     // Account methods
@@ -183,6 +187,9 @@ class InnerTubeMusicApi @Inject constructor(
     /** Last wall-clock attempt to (re)bootstrap visitor data: the fast path
      *  must not re-fetch on every song when the config endpoint is down. */
     @Volatile internal var lastVisitorBootstrapAttemptMs = 0L
+    /** Separate cooldown for bot-check rotations so a failed rotation never
+     *  blocks the next call's missing-visitor bootstrap for 60 seconds. */
+    internal val lastBotCheckVisitorRefreshMs = java.util.concurrent.atomic.AtomicLong(0L)
     /** Last wall-clock attempt to fetch the web config from the network.
      *  Unlike [lastVisitorBootstrapAttemptMs] this also paces re-fetches
      *  after a synthetic-visitor config was cached, so one early scrape
@@ -209,6 +216,11 @@ class InnerTubeMusicApi @Inject constructor(
             if (stream.clientProfile.startsWith("WEB_REMIX")) cachedVideoCipherContext = null
             failedClientsUntil[clientFailureKey(videoId, stream.clientProfile, stream.authScope)] =
                 System.currentTimeMillis() + CLIENT_COOLDOWN_MS
+            if (stream.clientProfile.startsWith("VISIONOS") ||
+                stream.clientProfile.startsWith("INNERTUBEX:VISIONOS")
+            ) {
+                visionOsCooldownUntilMs = System.currentTimeMillis() + CLIENT_COOLDOWN_MS
+            }
             if (stream.clientProfile.startsWith("INNERTUBEX:")) {
                 innerTubeXExtractor.reportPlaybackFailure(videoId, stream.authScope, stream.clientProfile)
             }
@@ -2147,6 +2159,9 @@ class InnerTubeMusicApi @Inject constructor(
         /** Follow the Albums / Singles & EPs "more" pages for every release
          *  (artist screen). Off for callers that only need a preview (feed). */
         includeFullDiscography: Boolean = false,
+        // Background checks read only the overview's credited shelves, never
+        // the "more" tracks or recommendations on an unrecognized shelf.
+        releasesOnly: Boolean = false,
     ): com.lastwave.app.data.model.ArtistPageData? = withContext(Dispatchers.IO) {
         if (browseId.isBlank()) return@withContext null
         val config = getWebConfig()
@@ -2256,7 +2271,7 @@ class InnerTubeMusicApi @Inject constructor(
                         val moreBrowseId = moreEndpoint?.string("browseId")
                         val moreParams = moreEndpoint?.string("params")
 
-                        val fullTracks = if (!moreBrowseId.isNullOrBlank()) {
+                        val fullTracks = if (!releasesOnly && !moreBrowseId.isNullOrBlank()) {
                             runCatching {
                                 browseSongs(moreBrowseId, params = moreParams, limit = 1000).map { track ->
                                     com.lastwave.app.playback.PlayableTrack(
@@ -2294,6 +2309,7 @@ class InnerTubeMusicApi @Inject constructor(
                     singles.addAll(parseAlbumTwoRowItems(shelf, defaultType = "Single"))
                     if (singlesMore == null) singlesMore = artistShelfMoreEndpoint(shelf)
                 }
+                releasesOnly -> Unit
                 heading.contains("similar", ignoreCase = true) || heading.contains("fans", ignoreCase = true) || heading.contains("like", ignoreCase = true) -> {
                     similarArtists.addAll(parseArtistTwoRowItems(shelf))
                 }
@@ -2320,7 +2336,7 @@ class InnerTubeMusicApi @Inject constructor(
         }
 
         // Fallback: If no top songs shelf was explicitly labelled, try parsing songs from whole root
-        if (topSongs.isEmpty()) {
+        if (!releasesOnly && topSongs.isEmpty()) {
             val parsed = parseSongRenderers(root)
             topSongs = parsed.map { track ->
                 com.lastwave.app.playback.PlayableTrack(
@@ -3041,9 +3057,7 @@ class InnerTubeMusicApi @Inject constructor(
                 .build()
             val (code, resp) = innerTubeClient.newCall(request).readResponseBody()
             if (code in 200..299) {
-                val match = Regex("""["'](?:visitorData|VISITOR_DATA)["']\s*:\s*["']([^"']+)["']""").find(resp)
-                    ?: Regex("""["']([A-Za-z0-9_-]{20,28}%3D*|[A-Za-z0-9+/=]{20,28})["']""").find(resp)
-                val token = match?.groupValues?.getOrNull(1)
+                val token = parseSwJsVisitorData(resp)
                 if (isValidVisitorData(token)) return@withContext token
             }
         } catch (_: Exception) {}
@@ -3188,10 +3202,11 @@ class InnerTubeMusicApi @Inject constructor(
                 } catch (error: Exception) {
                     throw IOException("Invalid InnerTube response", error)
                 }
-                if (cleanContextRetry && isValidVisitorData(visitorData) && webConfig?.visitorData == visitorData) {
+                val sentVisitor = sentVisitorData(visitorData, body)?.takeIf { isValidVisitorData(it) }
+                if (cleanContextRetry && sentVisitor != null) {
                     // The clean retry worked: the visitor id was (part of) the
-                    // problem. Drop only it; the response below supplies a new one.
-                    webConfig = webConfig?.let { WebConfig(it.apiKey, it.clientVersion, null) }
+                    // problem. Drop only it via CAS so a newer config is preserved.
+                    updateVisitorIfUnchanged(webConfigRef, sentVisitor, null)
                 }
                 val respVisitor = parsed.obj("responseContext")?.string("visitorData")
                 if (isValidVisitorData(respVisitor) && webConfig?.hasRealVisitorData() != true) {

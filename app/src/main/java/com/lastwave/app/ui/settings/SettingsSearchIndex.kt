@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.settings
 
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Abc
 import androidx.compose.material.icons.rounded.Animation
@@ -453,7 +454,7 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "audio.release_notifications",
                     title = "New music releases",
-                    subtitle = "Fresh music from your YouTube Music new releases feed",
+                    subtitle = "New albums and singles from artists you follow or play most",
                     keywords = listOf(
                         "notification", "notifications", "new releases", "release alerts", "alerts"
                     ),
@@ -783,7 +784,7 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "appearance.ios_theme",
                     title = "iOS theme",
-                    subtitle = "Cupertino icons, glass switches and grouped controls",
+                    subtitle = "Glass switches and grouped controls",
                     keywords = listOf("ios", "iphone", "cupertino", "glass switch", "rapleify", "apple"),
                     icon = Icons.Rounded.StayCurrentPortrait,
                     iconContainer = { MaterialTheme.colorScheme.primaryContainer },
@@ -880,13 +881,13 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "appearance.app_font",
                     title = "App Font",
-                    subtitle = "Choose a font with live preview, including iOS style",
+                    subtitle = "Choose a font with live preview",
                     keywords = listOf(
                         "font", "typeface", "typography", "text style", "app font",
                         "lettering", "outfit", "inter", "nunito", "montserrat", "rubik", "dm sans",
                         "manrope", "jakarta", "raleway", "space grotesk", "work sans", "ibm plex",
                         "red hat", "quicksand", "fraunces", "playfair", "space mono", "bricolage",
-                        "system font", "roboto", "iOS style", "iphone font", "ios font", "rounded"
+                        "system font", "roboto", "Google Sans Flex", "variable font"
                     ),
                     icon = Icons.Rounded.TextFields,
                     iconContainer = { MaterialTheme.colorScheme.secondaryContainer },
@@ -1620,6 +1621,23 @@ object SettingsSearchIndex {
             // ==========================================
             add(
                 SettingsEntry(
+                    id = "takeout.history_import",
+                    title = "Import Google Takeout history",
+                    subtitle = "Import YouTube Music listening history from a Takeout JSON or ZIP file",
+                    keywords = listOf(
+                        "google takeout", "takeout", "youtube music", "youtube history", "watch history",
+                        "listening history", "import history", "json", "zip", "offline", "local statistics"
+                    ),
+                    icon = Icons.Rounded.History,
+                    iconContainer = { MaterialTheme.colorScheme.primaryContainer },
+                    iconTint = { MaterialTheme.colorScheme.onPrimaryContainer },
+                    parentTab = SettingsTab.SCROBBLERS,
+                    section = "Transfer",
+                    type = EntryType.ACTION,
+                )
+            )
+            add(
+                SettingsEntry(
                     id = "scrobblers.stats_provider",
                     title = "Statistics provider",
                     subtitle = "Choose whether Statistics shows Local, Last.fm, ListenBrainz or Libre.fm",
@@ -1852,6 +1870,22 @@ object SettingsSearchIndex {
             // ==========================================
             // TAB: DATA & STORAGE
             // ==========================================
+            for (share in listOf(true, false)) {
+                add(
+                    SettingsEntry(
+                        id = if (share) "settings.share" else "settings.import",
+                        title = if (share) "Share settings" else "Import settings",
+                        subtitle = if (share) "Export preferences without accounts or playlists" else "Apply preferences from a .cplw file",
+                        keywords = listOf("cplw", "preferences", "settings only", if (share) "export settings" else "load settings"),
+                        icon = if (share) Icons.Rounded.Share else Icons.Rounded.FileDownload,
+                        iconContainer = { MaterialTheme.colorScheme.tertiaryContainer },
+                        iconTint = { MaterialTheme.colorScheme.onTertiaryContainer },
+                        parentTab = SettingsTab.DATA_BACKUP,
+                        section = "Settings only",
+                        type = EntryType.ACTION,
+                    )
+                )
+            }
             add(
                 SettingsEntry(
                     id = "backup.create",
@@ -1994,9 +2028,9 @@ object SettingsSearchIndex {
                 SettingsEntry(
                     id = "about.crash_reporting",
                     title = "Crash reporting",
-                    subtitle = "Send crash and error reports to Sentry to help fix bugs",
+                    subtitle = "Crash reports and usage statistics",
                     keywords = listOf(
-                        "crash reporting", "sentry", "error reports", "telemetry", "analytics",
+                        "crash reporting", "sentry", "error reports", "telemetry", "analytics", "usage statistics",
                         "privacy", "opt out", "bug report"
                     ),
                     icon = Icons.Rounded.BugReport,

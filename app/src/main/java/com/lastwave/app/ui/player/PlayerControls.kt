@@ -2,6 +2,7 @@
 
 package com.lastwave.app.ui.player
 
+import androidx.compose.ui.res.painterResource
 import com.lastwave.app.ui.theme.LocalIosTheme
 import com.lastwave.app.ui.skin.SkinCornerShape
 import com.lastwave.app.R
@@ -349,13 +350,24 @@ internal fun hapticClick(
 
 @Composable
 internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTranslucent: Boolean = false, design: com.lastwave.app.data.local.NowPlayingDesign = com.lastwave.app.data.local.NowPlayingDesign.CLASSIC) {
-    val textContext = LocalContext.current
+    TransportRow(state, design, player::previous, player::togglePlayPause, player::next, isTranslucent)
+}
 
+@Composable
+internal fun TransportRow(
+    state: MusicPlayerState,
+    design: com.lastwave.app.data.local.NowPlayingDesign,
+    onPrevious: () -> Unit,
+    onPlay: () -> Unit,
+    onNext: () -> Unit,
+    isTranslucent: Boolean = false,
+) {
+    val textContext = LocalContext.current
     val ios = design == com.lastwave.app.data.local.NowPlayingDesign.IOS &&
         LocalIosTheme.current && com.lastwave.app.ui.skin.LocalSkin.current == null
     if (design != com.lastwave.app.data.local.NowPlayingDesign.CLASSIC &&
         design != com.lastwave.app.data.local.NowPlayingDesign.IOS) {
-        ExpressiveTransportControls(design, state, player, isTranslucent = isTranslucent)
+        ExpressiveTransportControls(design, state, onPrevious, onPlay, onNext, isTranslucent)
         return
     }
     val playerForeground = LocalPlayerForeground.current
@@ -413,7 +425,7 @@ internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTransl
                     prevNudge.snapTo(-10f)
                     prevNudge.animateTo(0f, ExpressiveMotion.spatialFast())
                 }
-                player.previous()
+                onPrevious()
             },
             interactionSource = prevInteraction,
             shape = CircleShape,
@@ -460,7 +472,7 @@ internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTransl
                     playPulse.snapTo(1.07f)
                     playPulse.animateTo(1f, spring(dampingRatio = 0.50f, stiffness = 420f))
                 }
-                player.togglePlayPause()
+                onPlay()
             },
             interactionSource = playInteraction,
             shape = pillShape,
@@ -521,7 +533,7 @@ internal fun MainControls(state: MusicPlayerState, player: MusicPlayer, isTransl
                     nextNudge.snapTo(10f)
                     nextNudge.animateTo(0f, ExpressiveMotion.spatialFast())
                 }
-                player.next()
+                onNext()
             },
             interactionSource = nextInteraction,
             shape = CircleShape,
@@ -615,7 +627,18 @@ internal fun PlayerModeButton(
         // The glass layer is drawn above Surface's color. Tint that layer too.
         val veil = if (glassActive && selectedTone != null) selectedTone.fill else Color.Transparent
         Box(Modifier.fillMaxSize().background(veil), contentAlignment = Alignment.Center) {
-            Icon(icon, description, Modifier.size(iconSize))
+            if (LocalIosTheme.current && com.lastwave.app.ui.skin.LocalSkin.current == null) {
+                val glyph = when (icon) {
+                    Icons.Rounded.Shuffle -> R.drawable.ic_player_ios_shuffle
+                    Icons.Rounded.Tune -> R.drawable.ic_player_ios_tune
+                    Icons.Rounded.VolumeUp -> R.drawable.ic_player_ios_volume
+                    Icons.Rounded.RepeatOne -> R.drawable.ic_player_ios_repeat_one
+                    else -> R.drawable.ic_player_ios_repeat
+                }
+                val optical = if (icon == Icons.Rounded.Tune) 1.09f else 1.04f
+                androidx.compose.material3.Icon(painterResource(glyph), description, Modifier.size(iconSize)
+                    .graphicsLayer { scaleX = optical; scaleY = optical })
+            } else Icon(icon, description, Modifier.size(iconSize))
             if (active) {
                 Box(
                     Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
@@ -677,7 +700,7 @@ internal fun PlayerUtilityControls(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (ios) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 5.dp)),
-            horizontalArrangement = Arrangement.spacedBy(if (ios) 2.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (ios) 4.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerModeButton(

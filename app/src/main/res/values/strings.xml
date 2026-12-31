@@ -118,7 +118,7 @@
     <string name="app_icon_black">Obsidian Black</string>
     <string name="app_icon_black_sub">Black logo with white strip lines</string>
     <string name="settings_ios_theme">iOS theme</string>
-    <string name="settings_ios_theme_sub">Cupertino icons, glass switches and grouped controls</string>
+    <string name="settings_ios_theme_sub">Glass switches and grouped controls</string>
     <string name="settings_lastwave_theme">LastWave Signature Theme</string>
     <string name="settings_lastwave_theme_sub">Bespoke logo palette • Electric Lime &amp; Obsidian Teal</string>
     <string name="settings_amoled">AMOLED Mode</string>
@@ -200,6 +200,8 @@
     <string name="settings_seekbar_style_default">Default</string>
     <string name="settings_seekbar_style_wavy">Wavy</string>
     <string name="settings_seekbar_style_waveform">Waveform</string>
+    <string name="settings_seekbar_style_expressive">Material 3 Expressive</string>
+    <string name="settings_seekbar_style_minimal">Minimal</string>
     <string name="settings_rotating_background">Rotating Background</string>
     <string name="settings_rotating_background_on">Animate fluid rotating artwork in player and lyrics view</string>
     <string name="settings_rotating_background_off">Static blurred background (recommended for Android 11 and below)</string>
@@ -299,8 +301,13 @@
     <string name="storage_cache_cleared">Cache cleared</string>
     <string name="storage_downloads_deleted">Downloaded music deleted</string>
     <string name="storage_operation_failed">Could not complete the storage action</string>
+    <string name="settings_transfer_section">Settings only</string>
+    <string name="settings_share_preferences">Share settings</string>
+    <string name="settings_import_preferences">Import settings</string>
+    <string name="settings_share_preferences_sub">Export preferences without accounts or playlists</string>
+    <string name="settings_import_preferences_sub">Apply preferences from a .cplw file</string>
     <string name="settings_backup">Backup</string>
-    <string name="settings_backup_sub">Save all your data to a file</string>
+    <string name="settings_backup_sub">Save settings, playlists and exclusions to JSON</string>
     <string name="settings_restore">Restore</string>
     <string name="settings_restore_sub">Load a backup or playlist JSON</string>
 
@@ -1650,6 +1657,8 @@
     <string name="recognize_error_network">The recognition service could not be reached. Check your connection and try again.</string>
     <string name="set_cat_wear">Wear OS</string>
     <string name="set_cat_wear_sub">Remote playback and selected playlists</string>
+    <string name="reporting_summary">Crashes &amp; usage · Hold for details</string>
+    <string name="reporting_details">Show reporting and privacy details</string>
     <string name="settings_crash_reporting">Crash reporting</string>
     <string name="settings_crash_reporting_sub">Send crash and error reports to Sentry to help fix bugs</string>
     <string name="settings_usage_statistics_note">Also controls usage statistics sent to LastWave: a hashed device ID, app and Android version, listening time, and announcement views and taps</string>
@@ -1662,4 +1671,25 @@
     <string name="local_deleted">Audio file deleted</string>
     <string name="play_next_tip">Double-tap a song to play it next</string>
     <string name="play_next_tip_dismiss">Dismiss</string>
+
+    <!-- Google Takeout listening history import -->
+    <string name="takeout_history_transfer_section">Transfer</string>
+    <string name="takeout_history_import_title">Import Google Takeout history</string>
+    <string name="takeout_history_import_summary">Import YouTube Music listening history from a Takeout JSON or ZIP file</string>
+    <string name="takeout_history_import_instructions">In Google Takeout, select YouTube and YouTube Music, include history, and choose JSON format. Open the history JSON file or the downloaded ZIP here.</string>
+    <string name="takeout_history_import_music_only">Only entries explicitly marked as music are imported into local listening history; other YouTube videos are ignored. Listening durations are estimated. Import runs offline without an account connection. Nothing is uploaded to Google or sent to scrobblers.</string>
+    <string name="takeout_history_import_choose_file">Choose Takeout file</string>
+    <string name="takeout_history_import_running">Importing listening history…</string>
+    <string name="takeout_history_import_completed">History import completed</string>
+    <string name="takeout_history_import_cancelled">History import cancelled</string>
+    <string name="takeout_history_import_failed">History import failed. Choose a valid Takeout history JSON or ZIP file and try again.</string>
+    <string name="takeout_history_import_retained_batches">Already saved batches are kept. It is safe to choose the file again; duplicate plays will not be imported again.</string>
+    <string name="takeout_history_import_processed">Processed: %1$d</string>
+    <string name="takeout_history_import_imported">Imported: %1$d</string>
+    <string name="takeout_history_import_duplicates">Duplicates: %1$d</string>
+    <string name="takeout_history_import_invalid">Invalid: %1$d</string>
+    <string name="takeout_history_import_ignored">Ignored (not music): %1$d</string>
+    <string name="takeout_import_notification_channel">History imports</string>
+    <string name="takeout_import_notification_title">Importing YouTube Music history</string>
+    <string name="takeout_import_notification_progress">%1$d records checked · %2$d new plays saved</string>
 </resources>

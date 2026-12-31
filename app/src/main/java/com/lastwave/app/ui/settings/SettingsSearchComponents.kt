@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.settings
 
+import com.lastwave.app.ui.common.roundedViewport
 import com.lastwave.app.ui.common.elasticEdges
 import com.lastwave.app.ui.skin.SkinCard
 import com.lastwave.app.ui.skin.SkinCornerShape
@@ -302,7 +303,12 @@ internal fun getTargetSectionIndex(settingId: String?): Int {
             "Imports", "Imports & Addons", "Modules & Addons" -> 2
             else -> 0
         }
-        SettingsTab.DATA_BACKUP -> if (entry.section == "Data Management") 1 else 0
+        SettingsTab.DATA_BACKUP -> when (entry.section) {
+            "Settings only" -> 1
+            "Backup & Restore" -> 2
+            "Data Management" -> 3
+            else -> 0
+        }
         SettingsTab.ABOUT -> if (entry.section == "About & Community") 1 else 0
         else -> 0
     }
@@ -469,7 +475,7 @@ internal fun SettingsSearchResultsList(
             bottom = 32.dp + LocalMiniPlayerScrollClearance.current + safeDrawingBottomPadding(),
         ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxSize().safeHorizontalContentPadding().elasticEdges(),
+        modifier = modifier.fillMaxSize().safeHorizontalContentPadding().roundedViewport(gutter = 16.dp).elasticEdges(),
     ) {
         if (results.isEmpty()) {
             item {

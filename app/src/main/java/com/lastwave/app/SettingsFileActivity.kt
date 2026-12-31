@@ -100,15 +100,19 @@ class SettingsFileActivity : ComponentActivity() {
                 AlertDialog.Builder(this@SettingsFileActivity)
                     .setTitle(skin?.name ?: "Import Settings")
                     .setMessage(skin?.let { listOfNotNull(it.author, it.version, it.description).joinToString("\n") }
-                        ?: "Apply the preferences from this file to LastWave?")
+                        ?: "Replace supported settings? Missing preferences return to defaults. Accounts and playlists stay on this device.")
                     .setNegativeButton("Cancel") { _, _ -> file.delete(); finish() }
                     .setOnCancelListener { file.delete(); finish() }
                     .setPositiveButton(if (skin != null) "Import Theme" else "Import Settings") { _, _ ->
                         lifecycleScope.launch {
                             try {
-                                if (text != null) settings.apply(text) else skins.import(Uri.fromFile(file))
+                                if (text != null) {
+                                    settings.apply(text)
+                                    com.lastwave.app.data.local.FirstRun(this@SettingsFileActivity).importedSettings()
+                                } else skins.import(Uri.fromFile(file))
                                 Toast.makeText(this@SettingsFileActivity, "Imported", Toast.LENGTH_SHORT).show()
-                                startActivity(Intent(this@SettingsFileActivity, MainShellActivity::class.java))
+                                if (callingPackage == packageName && intent.action == IMPORT) setResult(RESULT_OK)
+                                else startActivity(Intent(this@SettingsFileActivity, MainShellActivity::class.java))
                             } catch (e: Exception) { currentCoroutineContext().ensureActive(); error(e) }
                             finally { file.delete(); if (!isChangingConfigurations) finish() }
                         }

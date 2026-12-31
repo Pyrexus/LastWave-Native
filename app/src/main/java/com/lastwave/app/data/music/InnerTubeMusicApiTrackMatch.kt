@@ -31,14 +31,24 @@ internal suspend fun InnerTubeMusicApi.findBestMatchImpl(
             limit = 30,
             prefetchStreams = prefetchStreams,
         )
-        val isCandidateMatch: (YouTubeMusicTrack) -> Boolean = { candidate ->
-            // Hard vetoes first: a different take (live/remix/cover/sped up…)
-            // or a runtime far from the catalog's is never the same recording,
-            // however well the rest of the title reads. Scoring only demoted
-            // these, so they still played whenever no clean upload ranked.
+        val seenCandidates = LinkedHashMap<String, YouTubeMusicTrack>()
+        fun remember(found: List<YouTubeMusicTrack>) {
+            for (c in found) {
+                if (c.videoId.isNotBlank() && c.videoId != excludedVideoId && c.videoId !in excludedVideoIds) {
+                    seenCandidates.putIfAbsent(c.videoId, c)
+                }
+            }
+        }
+        remember(results)
+        val isSameRecording: (YouTubeMusicTrack) -> Boolean = { candidate ->
+            // Hard vetoes: a different take (live/remix/cover/sped up…), wrong
+            // language, or wildly different runtime is never the same recording.
             TextMatch.isSameTake(candidate.title, title, cleanArtist, candidate.artist) &&
                 !TextMatch.isSevereDurationMismatch(expectedDurationMs, candidate.durationSeconds) &&
-                !SongLanguage.conflict(title, "${candidate.title} ${candidate.album.orEmpty()}") &&
+                !SongLanguage.conflict(title, "${candidate.title} ${candidate.album.orEmpty()}")
+        }
+        val isCandidateMatch: (YouTubeMusicTrack) -> Boolean = { candidate ->
+            isSameRecording(candidate) &&
             (maxOf(
                 similarity(candidate.title, title),
                 similarity(baseTitle(candidate.title), baseTitle(title)),
@@ -52,44 +62,69 @@ internal suspend fun InnerTubeMusicApi.findBestMatchImpl(
                     // Sources often credit the composer while YTM credits the singers.
                     TextMatch.isRuntimeConfirmedTitleMatch(candidate.title, title, expectedDurationMs, candidate.durationSeconds))
         }
-        fun pick(found: List<YouTubeMusicTrack>): YouTubeMusicTrack? = found.asSequence()
+        fun pick(found: Collection<YouTubeMusicTrack>): YouTubeMusicTrack? = found.asSequence()
             .filter { it.videoId.isNotBlank() && it.videoId != excludedVideoId && it.videoId !in excludedVideoIds }
             .filter(isCandidateMatch)
             .maxByOrNull { candidate -> TextMatch.matchScore(candidate, title, cleanArtist, expectedDurationMs) }
+        // Only the title check is relaxed: one whole title must be a separated part of the other.
+        // Shared words alone are another song (#790).
+        fun pickForgiving(found: Collection<YouTubeMusicTrack>): YouTubeMusicTrack? {
+            if (cleanArtist.isBlank()) return null
+            val safe = found.filter {
+                it.videoId.isNotBlank() && it.videoId != excludedVideoId && it.videoId !in excludedVideoIds &&
+                    isSameRecording(it) && candidateSharesArtist(it, cleanArtist)
+            }
+            if (safe.isEmpty()) return null
+            val artistWords = tokens(cleanArtist)
+            fun rawParts(value: String) = value.split(TITLE_PART_REGEX)
+                .map { tokens(baseTitle(it)) }
+                .filter { it.isNotEmpty() }
+            fun parts(value: String): List<List<String>> {
+                val all = rawParts(value)
+                return all.filterNot(artistWords::containsAll).ifEmpty { all }
+            }
+            val wanted = parts(title)
+            val wantedRaw = rawParts(title)
+            return safe.filter { candidate ->
+                val offered = parts(candidate.title)
+                val offeredRaw = rawParts(candidate.title)
+                (offered.singleOrNull()?.let { it in wanted || (offeredRaw.singleOrNull() == it && it in wantedRaw) } == true) ||
+                    (wanted.singleOrNull()?.let { it in offered || (wantedRaw.singleOrNull() == it && it in offeredRaw) } == true)
+            }.maxByOrNull { TextMatch.matchScore(it, title, cleanArtist, expectedDurationMs) }
+        }
         val baseBest = pick(results)
-        // The base query has no "(Noiseflow & Triple X Remix)": that remix only turns up
-        // searching the full title, and another remix must not stand in for it.
+        // Return the strict base hit immediately unless a named version/remix is missing.
         val needsFallback = baseBest == null ||
             TextMatch.versionNames(title).any { it !in tokens(baseBest.title) }
-        // Multi-tier fallback matching LastWave-Desktop: full title, primary artist,
-        // stripped core title, and title-only (verified with candidateSharesArtist).
+        val fallbackLimit = if (baseBest == null) 3 else 1
+        // Keep fallback searches bounded so unmatched titles fail fast instead of chaining 6+ POSTs.
         val fallbackQueries = if (!needsFallback) emptyList() else buildList {
             add(listOf(title.trim(), cleanArtist).filter { it.isNotBlank() }.joinToString(" "))
-            if (primaryArtist.isNotBlank() && normalize(primaryArtist) != normalize(cleanArtist)) {
-                add(listOf(searchTitle, primaryArtist).filter { it.isNotBlank() }.joinToString(" "))
-                add(listOf(title.trim(), primaryArtist).filter { it.isNotBlank() }.joinToString(" "))
-            }
             if (coreTitle.isNotBlank() && normalize(coreTitle) != normalize(searchTitle)) {
                 add(listOf(coreTitle, primaryArtist.ifBlank { cleanArtist }).filter { it.isNotBlank() }.joinToString(" "))
-                add(coreTitle)
+            }
+            if (primaryArtist.isNotBlank() && normalize(primaryArtist) != normalize(cleanArtist)) {
+                add(listOf(searchTitle, primaryArtist).filter { it.isNotBlank() }.joinToString(" "))
             }
             add(searchTitle)
-        }.distinct().filter { it.isNotBlank() && it != query }
+        }.distinct().filter { it.isNotBlank() && it != query }.take(fallbackLimit)
         val fallbackBest = fallbackQueries.firstNotNullOfOrNull { fallback ->
-            pick(searchSongs(query = fallback, limit = 30, prefetchStreams = prefetchStreams))
+            val found = searchSongs(query = fallback, limit = 30, prefetchStreams = prefetchStreams)
+            remember(found)
+            pick(found)
         } ?: if (baseBest == null) {
-            // Tier 5 (LastWave-Desktop parity): Songs-only search can return
-            // covers/remixes that crowd out the real track. Query unfiltered
-            // searchMixed() with the same strict take/duration/artist vetoes.
-            val mixedQueries = listOfNotNull(
-                listOf(searchTitle, primaryArtist.ifBlank { cleanArtist }).filter { it.isNotBlank() }.joinToString(" "),
-                listOf(coreTitle, primaryArtist).filter { it.isNotBlank() }.joinToString(" ").takeIf { it.isNotBlank() },
-            ).distinct()
-            mixedQueries.firstNotNullOfOrNull { mq ->
-                pick(searchMixed(query = mq, limit = 20))
-            }
+            // One unfiltered searchMixed pass when Songs-only search missed the track.
+            val mixedQuery = listOf(searchTitle, primaryArtist.ifBlank { cleanArtist })
+                .filter { it.isNotBlank() }
+                .joinToString(" ")
+            val found = if (mixedQuery.isNotBlank()) searchMixed(query = mixedQuery, limit = 20) else emptyList()
+            remember(found)
+            pick(found)
         } else null
+        // Forgiving fallback: take the best playable candidate we already fetched
+        // instead of failing on pipe-separated or stylized titles.
         val best = pick(listOfNotNull(fallbackBest, baseBest))
+            ?: pickForgiving(seenCandidates.values)
             ?: throw IOException("No reliable YouTube Music match found for $title by $artist")
         return best.also {
             if (matchCache.size > MAX_MATCH_CACHE_ENTRIES) matchCache.clear()
@@ -108,6 +143,8 @@ private val CORE_TITLE_HANDLE_REGEX = Regex("@\\w+")
 private val CORE_TITLE_NOISE_REGEX = Regex("(?i)[(\\[][^)\\]]*(?:video|official|lyric|audio|visuali[sz]er|amv|\\bmv\\b|remaster|hd|4k)[^)\\]]*[)\\]]")
 
 private val CORE_TITLE_DASH_REGEX = Regex("\\s[-–—]\\s")
+
+private val TITLE_PART_REGEX = Regex("[|•]|//|\\s[-–—]\\s")
 
 private val ARTIST_STOP_WORDS = setOf("the", "and", "feat", "ft", "featuring", "with")
 

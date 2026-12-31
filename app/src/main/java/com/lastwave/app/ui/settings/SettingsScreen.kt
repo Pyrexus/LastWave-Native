@@ -1,7 +1,12 @@
 package com.lastwave.app.ui.settings
 
+import com.lastwave.app.ui.common.LocalPredictiveBackProgressSink
+import com.lastwave.app.ui.common.LocalPredictiveBackCommitSink
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.DisposableEffect
+import com.lastwave.app.SettingsFileActivity
+import androidx.compose.material.icons.rounded.Share
 import com.lastwave.app.ui.common.elasticEdges
-import com.lastwave.app.ui.common.destinationBlur
 import androidx.compose.material.icons.rounded.BrandingWatermark
 import androidx.compose.material.icons.rounded.Abc
 import androidx.compose.material.icons.rounded.Article
@@ -51,7 +56,6 @@ import androidx.compose.material3.HorizontalDivider
 import com.lastwave.app.data.scrobbler.ExtraService
 import com.lastwave.app.data.local.SeekbarStyle
 
-import androidx.compose.ui.layout.layout
 import com.lastwave.app.ui.common.ExpressiveMotion
 import com.lastwave.app.ui.common.PredictiveBackScreen
 import androidx.compose.runtime.mutableFloatStateOf
@@ -327,7 +331,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
@@ -684,8 +687,8 @@ fun SettingsScreen(
     CompositionLocalProvider(
         LocalSettingDetailViewer provides { activeSettingDetail = it },
     ) {
-        var activeTab by remember { mutableStateOf<SettingsTab?>(null) }
-        var activeScrobbler by remember { mutableStateOf<ScrobblerSettingsPage?>(null) }
+        var activeTab by rememberSaveable { mutableStateOf<SettingsTab?>(null) }
+        var activeScrobbler by rememberSaveable { mutableStateOf<ScrobblerSettingsPage?>(null) }
         var isSearchBarVisible by rememberSaveable { mutableStateOf(false) }
         var highlightedSettingId by remember { mutableStateOf<String?>(null) }
         val focusManager = LocalFocusManager.current
@@ -707,33 +710,33 @@ fun SettingsScreen(
             }
         }
 
+        val searching = isSearchBarVisible || searchQuery.isNotBlank()
+        val layer = Triple(activeTab, activeScrobbler, searching)
+        val innerBackEnabled = searching || activeScrobbler != null || activeTab != null
+        // The button, predictive destination and commit use the same snapshot.
+        // A second callback in the same frame cannot pop the next parent.
+        val parent = when {
+            searching -> activeTab to activeScrobbler
+            activeScrobbler != null -> SettingsTab.SCROBBLERS to null
+            activeTab in connectorSettingsTabs -> SettingsTab.CONNECTORS to null
+            activeTab in listOf(SettingsTab.LYRICS, SettingsTab.NOW_PLAYING, SettingsTab.ACCENT) ->
+                SettingsTab.APPEARANCE to null
+            else -> null to null
+        }
         val handleBack: () -> Unit = {
-            if (searchQuery.isNotBlank() || isSearchBarVisible) {
+            if (searching) {
+                focusManager.clearFocus()
                 viewModel.clearSearch()
                 isSearchBarVisible = false
-            } else if (activeScrobbler != null) {
-                activeScrobbler = null
-            } else if (activeTab in connectorSettingsTabs) {
-                activeTab = SettingsTab.CONNECTORS
-            } else if (activeTab == SettingsTab.LYRICS || activeTab == SettingsTab.NOW_PLAYING) {
-                activeTab = SettingsTab.APPEARANCE
-            } else if (activeTab == SettingsTab.ACCENT) {
-                activeTab = SettingsTab.APPEARANCE
-            } else if (activeTab != null) {
-                activeTab = null
+            } else if (innerBackEnabled) {
+                activeScrobbler = parent.second
+                activeTab = parent.first
+                highlightedSettingId = null
             } else {
                 onBack()
             }
         }
-        val innerBackEnabled = searchQuery.isNotBlank() || isSearchBarVisible || activeTab != null
-        val (parentTab, parentScrobbler) = when {
-            searchQuery.isNotBlank() || isSearchBarVisible -> activeTab to activeScrobbler
-            activeScrobbler != null -> SettingsTab.SCROBBLERS to null
-            activeTab in connectorSettingsTabs -> SettingsTab.CONNECTORS to null
-            activeTab == SettingsTab.LYRICS || activeTab == SettingsTab.NOW_PLAYING || activeTab == SettingsTab.ACCENT -> SettingsTab.APPEARANCE to null
-            else -> null to null
-        }
-        var innerPredictiveProgress by remember { mutableFloatStateOf(0f) }
+        val scrollPositions = remember { mutableMapOf<Pair<SettingsTab?, ScrobblerSettingsPage?>, Pair<Int, Int>>() }
         var skipNextTabTransition by remember { mutableStateOf(false) }
         LaunchedEffect(activeTab, activeScrobbler, isSearchBarVisible, searchQuery) {
             if (skipNextTabTransition) {
@@ -752,8 +755,9 @@ fun SettingsScreen(
         GlassHeaderLayout(
             Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                .background(MaterialTheme.colorScheme.background)
                 .adaptiveContentWidth(maxWidth = 760.dp),
+            viewportGutter = if (allowSearch && (isSearchBarVisible || searchQuery.isNotBlank())) null else 16.dp,
             header = { headerModifier, headerBackdrop ->
         ExpressiveHeader(
             modifier = headerModifier,
@@ -809,7 +813,20 @@ fun SettingsScreen(
         if (allowSearch && searchQuery.isNotBlank()) {
             SettingsSearchResultsList(
                 query = searchQuery,
-                results = searchResults,
+                results = searchResults.map { result ->
+                    if (result.entry.id == "takeout.history_import") {
+                        result.copy(
+                            entry = result.entry.copy(
+                                title = stringResource(R.string.takeout_history_import_title),
+                                subtitle = stringResource(R.string.takeout_history_import_summary),
+                                section = stringResource(R.string.takeout_history_transfer_section),
+                            ),
+                            // The static index matches English; its ranges do not apply to translations.
+                            titleMatchedRanges = emptyList(),
+                            subtitleMatchedRanges = emptyList(),
+                        )
+                    } else result
+                },
                 onResultClick = { entry ->
                     focusManager.clearFocus()
                     viewModel.clearSearch()
@@ -819,6 +836,7 @@ fun SettingsScreen(
                         "librefm" -> ScrobblerSettingsPage.LIBREFM
                         "listenbrainz" -> ScrobblerSettingsPage.LISTENBRAINZ
                         "lastfm" -> ScrobblerSettingsPage.LASTFM
+                        "takeout" -> ScrobblerSettingsPage.TRANSFER
                         else -> null
                     }
                     highlightedSettingId = entry.id
@@ -833,10 +851,18 @@ fun SettingsScreen(
                 (32.dp + LocalMiniPlayerScrollClearance.current + safeDrawingBottomPadding()) - 14.dp * 2) / 3,
         )
         val renderTab: @Composable (SettingsTab?, ScrobblerSettingsPage?) -> Unit = { tab, scrobblerPage ->
-            val listState = remember(tab, scrobblerPage) { LazyListState() }
+            val listState = remember(tab, scrobblerPage) {
+                val saved = scrollPositions[tab to scrobblerPage]
+                LazyListState(saved?.first ?: 0, saved?.second ?: 0)
+            }
+            if (allowSearch) DisposableEffect(listState) {
+                onDispose {
+                    scrollPositions[tab to scrobblerPage] = listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                }
+            }
 
             LaunchedEffect(highlightedSettingId, tab, scrobblerPage) {
-                if (highlightedSettingId != null) {
+                if (allowSearch && highlightedSettingId != null) {
                     val targetIndex = getTargetSectionIndex(highlightedSettingId)
                     if (targetIndex > 0) {
                         delay(80L)
@@ -860,7 +886,8 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+                    .testTag("settings_list_${tab ?: SettingsTab.ROOT}")
+                    .background(MaterialTheme.colorScheme.background)
                     .safeHorizontalContentPadding().elasticEdges(),
             ) {
                 when (tab) {
@@ -1747,16 +1774,9 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.app_font"),
                             ) }
-                            12 -> SettingsToggleCard(
-                                icon = Icons.Rounded.Vibration,
-                                iconContainer = MaterialTheme.colorScheme.primaryContainer,
-                                iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                title = stringResource(R.string.settings_ui_haptics),
-                                subtitle = stringResource(R.string.settings_ui_haptics_sub),
-                                checked = theme?.uiHaptics ?: true,
-                                onCheckedChange = viewModel::setUiHaptics,
-                                position = position,
-                                isHighlighted = (highlightedSettingId == "appearance.ui_haptics"),
+                            12 -> HapticFeedbackSetting(
+                                theme?.uiHaptics ?: true, viewModel::setUiHaptics, position,
+                                highlightedSettingId == "appearance.ui_haptics",
                             )
                         }
                     }
@@ -1872,7 +1892,7 @@ fun SettingsScreen(
                         item {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     SectionLabel(textContext.getString(R.string.set_lyrics_and_sync))
-                    SettingsGroup(rowCount = 9) { index, position ->
+                    SettingsGroup(rowCount = 10) { index, position ->
                         when (index) {
                             0 -> SettingsActionCard(
                                 icon = Icons.Rounded.Article,
@@ -1974,7 +1994,7 @@ fun SettingsScreen(
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.translation_language"),
                             )
-                            7 -> SettingsToggleCard(
+                            8 -> SettingsToggleCard(
                                 icon = Icons.Rounded.Abc,
                                 iconContainer = MaterialTheme.colorScheme.primaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -2181,11 +2201,7 @@ fun SettingsScreen(
                                 iconContainer = MaterialTheme.colorScheme.secondaryContainer,
                                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                                 title = stringResource(R.string.settings_seekbar_style),
-                                subtitle = when (misc.seekbarStyle) {
-                                    SeekbarStyle.DEFAULT -> stringResource(R.string.settings_seekbar_style_default)
-                                    SeekbarStyle.WAVY -> stringResource(R.string.settings_seekbar_style_wavy)
-                                    SeekbarStyle.WAVEFORM -> stringResource(R.string.settings_seekbar_style_waveform)
-                                },
+                                subtitle = stringResource(misc.seekbarStyle.labelRes()),
                                 onClick = { showSeekbarStyleDialog = true },
                                 position = position,
                                 isHighlighted = (highlightedSettingId == "appearance.wavy_seekbar"),
@@ -2691,10 +2707,15 @@ fun SettingsScreen(
                                         )
                                     }
                                     ScrobblerSettingsPage.TRANSFER -> {
-                                        LastFmTransferCard(
-                                            listenBrainz = listenBrainzAccount,
-                                            onConnectListenBrainz = { activeScrobbler = ScrobblerSettingsPage.LISTENBRAINZ },
-                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                            TakeoutHistoryImportCard(
+                                                isHighlighted = highlightedSettingId == "takeout.history_import",
+                                            )
+                                            LastFmTransferCard(
+                                                listenBrainz = listenBrainzAccount,
+                                                onConnectListenBrainz = { activeScrobbler = ScrobblerSettingsPage.LISTENBRAINZ },
+                                            )
+                                        }
                                     }
                                     ScrobblerSettingsPage.LASTFM -> {
                                         LastFmIntegrationCard(
@@ -2834,18 +2855,6 @@ fun SettingsScreen(
 
                     SettingsTab.DATA_BACKUP -> {
                         item {
-                            Row {
-                                TextButton(onClick = {
-                                    context.startActivity(android.content.Intent(context, com.lastwave.app.SettingsFileActivity::class.java)
-                                        .setAction(com.lastwave.app.SettingsFileActivity.EXPORT))
-                                }) { Text("Export / Share Settings") }
-                                TextButton(onClick = {
-                                    context.startActivity(android.content.Intent(context, com.lastwave.app.SettingsFileActivity::class.java)
-                                        .setAction(com.lastwave.app.SettingsFileActivity.IMPORT))
-                                }) { Text("Import Settings") }
-                            }
-                        }
-                        item {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 SectionLabel(stringResource(R.string.settings_section_storage))
                                 SettingsGroup(rowCount = 1) { _, position ->
@@ -2859,6 +2868,13 @@ fun SettingsScreen(
                                         position = position,
                                     )
                                 }
+                            }
+                        }
+
+                        item {
+                            SettingsTransferGroup(highlightedSettingId) { action ->
+                                context.startActivity(android.content.Intent(context, SettingsFileActivity::class.java)
+                                    .setAction(action))
                             }
                         }
 
@@ -3003,8 +3019,9 @@ fun SettingsScreen(
                                 iconContainer = MaterialTheme.colorScheme.errorContainer,
                                 iconTint = MaterialTheme.colorScheme.onErrorContainer,
                                 title = stringResource(R.string.settings_crash_reporting),
-                                subtitle = stringResource(R.string.settings_crash_reporting_sub) + "\n" + stringResource(R.string.settings_usage_statistics_note),
-                                subtitleLines = 6,
+                                subtitle = stringResource(R.string.reporting_summary),
+                                detailDescription = stringResource(R.string.settings_crash_reporting_sub) + "\n\n" +
+                                    stringResource(R.string.settings_usage_statistics_note),
                                 checked = crashReporting,
                                 onCheckedChange = { enabled ->
                                     crashReporting = enabled
@@ -3211,56 +3228,34 @@ fun SettingsScreen(
         }
         }
         }
+        // One handler stays registered across root, tabs, search and scrobblers.
+        // Only leaving the root may reveal/commit the underlying shell. BackPreview
+        // isolates the destination dispatcher and applies blur to that layer only.
+        // Hold the destination through the two commit frames, even after
+        // changing the tab. The preview never becomes a second active page.
         var lockedParent by remember { mutableStateOf<Pair<SettingsTab?, ScrobblerSettingsPage?>?>(null) }
-        val bgParent = lockedParent ?: (parentTab to parentScrobbler)
-        Box(Modifier.fillMaxSize()) {
-            if (innerBackEnabled || innerPredictiveProgress > 0f) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .destinationBlur { innerPredictiveProgress }
-                        .graphicsLayer {
-                            val p = innerPredictiveProgress.coerceIn(0f, 1f)
-                            translationX = if (p > 0f) -size.width * 0.25f * (1f - p) else 0f
-                        }
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            layout(placeable.width, placeable.height) {
-                                if (innerPredictiveProgress > 0f) placeable.place(0, 0)
-                            }
-                        },
-                ) {
-                    SettingsPageBody(
-                        pageTab = bgParent.first,
-                        pageScrobbler = bgParent.second,
-                        allowSearch = false,
-                        onHeaderBack = {},
-                        useAnimatedContent = false,
-                    )
-                }
-            }
+        val destination = lockedParent ?: parent.takeIf { innerBackEnabled }
+        val rootProgress = LocalPredictiveBackProgressSink.current
+        val rootCommit = LocalPredictiveBackCommitSink.current
+        CompositionLocalProvider(
+            LocalPredictiveBackProgressSink provides if (innerBackEnabled) null else rootProgress,
+            LocalPredictiveBackCommitSink provides if (innerBackEnabled) null else rootCommit,
+        ) {
             PredictiveBackScreen(
-                enabled = innerBackEnabled,
                 backgroundColor = Color.Transparent,
-                cardBackgroundColor = if (innerBackEnabled) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
-                resetKey = Triple(activeTab, activeScrobbler, isSearchBarVisible || searchQuery.isNotBlank()),
+                cardBackgroundColor = MaterialTheme.colorScheme.background,
+                resetKey = layer,
                 onProgress = { p ->
-                    if (p > 0f && lockedParent == null && innerBackEnabled) {
-                        lockedParent = parentTab to parentScrobbler
-                    } else if (p <= 0f) {
-                        lockedParent = null
-                    }
-                    innerPredictiveProgress = p
+                    if (p == 0f) lockedParent = null
+                    else if (lockedParent == null && innerBackEnabled) lockedParent = parent
                 },
-                onPredictiveCommit = { skipNextTabTransition = true },
+                preview = if (destination != null) ({
+                    SettingsPageBody(destination.first, destination.second, false, {}, false)
+                }) else null,
+                onPredictiveCommit = { skipNextTabTransition = innerBackEnabled },
                 onBack = handleBack,
             ) {
-                SettingsPageBody(
-                    pageTab = activeTab,
-                    pageScrobbler = activeScrobbler,
-                    allowSearch = true,
-                    onHeaderBack = handleBack,
-                    useAnimatedContent = true,
-                )
+                SettingsPageBody(activeTab, activeScrobbler, true, handleBack, true)
             }
         }
     }
@@ -4046,4 +4041,44 @@ private fun ExpressiveQualityPickerSheet(
             }
         }
     }
+}
+
+@Composable
+internal fun SettingsTransferGroup(highlightedId: String?, launch: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionLabel(stringResource(R.string.settings_transfer_section))
+        SettingsGroup(rowCount = 2) { index, position ->
+            val share = index == 0
+            SettingsActionCard(
+                icon = if (share) Icons.Rounded.Share else Icons.Rounded.FileDownload,
+                iconContainer = MaterialTheme.colorScheme.tertiaryContainer,
+                iconTint = MaterialTheme.colorScheme.onTertiaryContainer,
+                title = stringResource(if (share) R.string.settings_share_preferences else R.string.settings_import_preferences),
+                subtitle = stringResource(if (share) R.string.settings_share_preferences_sub else R.string.settings_import_preferences_sub),
+                position = position,
+                isHighlighted = highlightedId == (if (share) "settings.share" else "settings.import"),
+                onClick = { launch(if (share) SettingsFileActivity.EXPORT else SettingsFileActivity.IMPORT) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HapticFeedbackSetting(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    position: GroupPosition = GroupPosition.SINGLE,
+    highlighted: Boolean = false,
+) {
+    SettingsToggleCard(
+        icon = Icons.Rounded.Vibration,
+        iconContainer = MaterialTheme.colorScheme.primaryContainer,
+        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+        title = stringResource(R.string.settings_ui_haptics),
+        subtitle = stringResource(R.string.settings_ui_haptics_sub),
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        position = position,
+        isHighlighted = highlighted,
+    )
 }

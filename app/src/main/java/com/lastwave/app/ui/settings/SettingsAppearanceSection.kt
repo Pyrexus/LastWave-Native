@@ -151,7 +151,7 @@ import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material3.Card
+import com.lastwave.app.ui.skin.SkinCard
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -466,7 +466,7 @@ internal fun AppFontSelectorCard(
     position: GroupPosition = GroupPosition.SINGLE,
     isHighlighted: Boolean = false,
 ) {
-    val localFamily = if (currentFont == AppFont.LOCAL) LocalFontFile.family() else null
+    val localFamily = LocalFontFile.family()
     var expanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val scale by rememberPressScale(interactionSource)
@@ -474,7 +474,7 @@ internal fun AppFontSelectorCard(
     val haptic = LocalHapticFeedback.current
 
     Box(modifier = Modifier.fillMaxWidth()) {
-        Card(
+        SkinCard(
             shape = shape,
             colors = CardDefaults.cardColors(
                 containerColor = if (isHighlighted) {

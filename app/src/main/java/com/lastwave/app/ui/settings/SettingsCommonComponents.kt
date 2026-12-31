@@ -1,9 +1,11 @@
 package com.lastwave.app.ui.settings
 
+import com.lastwave.app.ui.theme.SwitchIntent
+import com.lastwave.app.ui.theme.rememberSwitchIntent
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.lastwave.app.ui.theme.segmentSurface
 import com.lastwave.app.ui.theme.LocalIosTheme
 import com.lastwave.app.ui.theme.iosPressScale
-import com.lastwave.app.ui.theme.GlassSwitch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
@@ -570,7 +572,7 @@ internal fun SettingsToggleCard(
     position: GroupPosition = GroupPosition.SINGLE,
     enabled: Boolean = true,
     isHighlighted: Boolean = false,
-    subtitleLines: Int = 1,
+    detailDescription: String? = null,
 ) {
     val lock = LocalSettingLock.current
     @Suppress("NAME_SHADOWING")
@@ -580,7 +582,7 @@ internal fun SettingsToggleCard(
     if (LocalIosTheme.current) {
         IosPreferenceRow(
             title, subtitle, position, enabled, isHighlighted, checked = checked,
-            onToggle = onCheckedChange, subtitleLines = subtitleLines,
+            onToggle = onCheckedChange, detailDescription = detailDescription,
             leading = { tint -> SettingsSymbol(icon, Modifier.size(24.dp), tint) },
         )
         return
@@ -617,9 +619,10 @@ internal fun SettingsToggleCard(
                 indication = androidx.compose.material3.ripple(),
                 enabled = enabled,
                 onClick = { onCheckedChange(!checked) },
+                onLongClickLabel = if (detailDescription != null) stringResource(R.string.reporting_details) else null,
                 onLongClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    detailViewer?.invoke(SettingDetailInfo(title, subtitle, checked))
+                    detailViewer?.invoke(SettingDetailInfo(title, detailDescription ?: subtitle, checked))
                 },
             ),
     ) {
@@ -646,7 +649,7 @@ internal fun SettingsToggleCard(
                     subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                    maxLines = subtitleLines,
+                    maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
@@ -768,7 +771,6 @@ private fun IosPreferenceRow(
     onClick: (() -> Unit)? = null,
     danger: Boolean = false,
     detailDescription: String? = null,
-    subtitleLines: Int = 1,
     progress: com.lastwave.app.data.playlist.MatchProgress? = null,
     leading: @Composable (Color) -> Unit,
 ) {
@@ -796,8 +798,10 @@ private fun IosPreferenceRow(
     )
     val haptic = LocalHapticFeedback.current
     val details = LocalSettingDetailViewer.current
+    val intent = rememberSwitchIntent(checked == true, enabled)
     val commit: (Boolean) -> Unit = { next ->
-        if (enabled && checked != next) {
+        if (enabled && checked != null && intent.value(checked) != next) {
+            intent.request = SwitchIntent.Request(next, checked)
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onToggle?.invoke(next)
         }
@@ -814,21 +818,22 @@ private fun IosPreferenceRow(
             }
             .settingHighlightGlow(isHighlighted = highlighted, shape = shape)
             .clip(shape)
-            .then(if (checked != null) Modifier.semantics { toggleableState = ToggleableState(checked) } else Modifier)
+            .then(if (checked != null) Modifier.semantics { toggleableState = ToggleableState(intent.value(checked)) } else Modifier)
             .combinedClickable(
                 enabled = enabled,
                 interactionSource = source,
                 indication = null,
                 role = if (checked != null) Role.Switch else Role.Button,
                 onClick = {
-                    if (checked != null) commit(!checked) else {
+                    if (checked != null) commit(!intent.value(checked)) else {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onClick?.invoke()
                     }
                 },
+                onLongClickLabel = if (checked != null && detailDescription != null) stringResource(R.string.reporting_details) else null,
                 onLongClick = if (details == null) null else ({
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    if (checked != null) details(SettingDetailInfo(title, subtitle, checked))
+                    if (checked != null) details(SettingDetailInfo(title, detailDescription ?: subtitle, checked))
                     else details(SettingDetailInfo(title, detailDescription.orEmpty(), value = subtitle))
                 }),
             ),
@@ -841,11 +846,14 @@ private fun IosPreferenceRow(
             leading(ink)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium, color = if (danger) colors.error else colors.onSurface)
-                Text(subtitle, maxLines = subtitleLines, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 progress?.let { ImportProgressBar(it, Modifier.padding(top = 6.dp)) }
             }
             if (checked != null) {
-                GlassSwitch(checked, enabled, source, commit)
+                // The thumb owns holds and drags. Keep one accessible switch
+                // on the row and reserve long-press details for its label.
+                Switch(checked, commit, modifier = Modifier.clearAndSetSemantics { }, enabled = enabled,
+                    rowIntent = intent)
             } else {
                 Icon(Icons.Rounded.ChevronRight, null, Modifier.size(17.dp), colors.onSurfaceVariant)
             }

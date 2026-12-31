@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.feed
 
+import com.lastwave.app.ui.theme.radioSection
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalDensity
@@ -292,10 +293,6 @@ internal fun InfiniteRadioHero(
     val heroArt = quickPicks.firstOrNull { !it.artworkUrl.isNullOrBlank() }?.artworkUrl
     val ios = LocalIosTheme.current
     val palette = MaterialTheme.colorScheme
-    val dark = com.lastwave.app.ui.theme.LocalIsDarkTheme.current
-    val heroTint = if ((ios || !dark) && com.lastwave.app.ui.skin.skinAllowsCoverTint()) {
-        com.lastwave.app.ui.feed.cards.rememberCommunityPlaylistTint("home:infinite-radio", heroArt)
-    } else null
     val heroShape = SkinCornerShape(
         topStart = 28.dp,
         topEnd = 28.dp,
@@ -311,11 +308,8 @@ internal fun InfiniteRadioHero(
             .padding(horizontal = 8.dp)
             .padding(bottom = 3.dp),
     ) {
-        val heroBackground = if (heroTint != null) {
-            Modifier.background(Brush.linearGradient(listOf(palette.surfaceContainerLow, androidx.compose.ui.graphics.lerp(palette.surfaceContainerLow, heroTint, if (dark) 0.26f else 0.12f))))
-        } else Modifier
         BoxWithConstraints(
-            modifier = Modifier.fillMaxWidth().then(heroBackground).heightIn(min = if (ios) 216.dp else 0.dp),
+            modifier = Modifier.fillMaxWidth().radioSection().heightIn(min = if (ios) 216.dp else if (heroArt.isNullOrBlank()) 0.dp else 212.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             val withCover = ios && !heroArt.isNullOrBlank()
@@ -337,26 +331,15 @@ internal fun InfiniteRadioHero(
                     contentScale = ContentScale.Crop,
                     // Paint alpha, not Modifier.alpha: a layer alpha re-rendered the
                     // full-width card offscreen on every frame Home was drawn.
-                    alpha = if (dark) 0.38f else 0.10f,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(212.dp),
+                    alpha = 0.38f,
+                    modifier = Modifier.matchParentSize(),
                 )
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+                    palette.primary.copy(alpha = 0.22f),
+                    palette.surfaceContainer.copy(alpha = 0.55f),
+                    palette.surfaceContainer,
+                ))))
             }
-            if (!ios && dark) Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(212.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
-                                MaterialTheme.colorScheme.surfaceContainer,
-                            ),
-                        ),
-                    ),
-            )
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

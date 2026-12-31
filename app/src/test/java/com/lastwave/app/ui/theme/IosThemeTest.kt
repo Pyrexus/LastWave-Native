@@ -1,5 +1,6 @@
 package com.lastwave.app.ui.theme
 
+import com.lastwave.app.data.local.SeekbarStyle
 import com.lastwave.app.ui.settings.filledSettingsSymbol
 import com.lastwave.app.ui.shell.flatNavigation
 import androidx.compose.ui.unit.dp
@@ -147,23 +148,22 @@ class IosThemeTest {
         assertThat(cupertinoSymbol("HiResLossless")).isNull()
     }
 
-    @Test fun iosUsesSeparateReadingAndRoundedRolesWithoutReplacingCustomFonts() {
+    @Test fun settingsSlidersFollowThemeAndPlayerTrackKeepsItsOwnStyle() {
+        assertThat(useCapsuleSlider(false, false)).isFalse()
+        assertThat(useCapsuleSlider(false, true)).isTrue()
+        assertThat(useCapsuleSlider(true, false)).isTrue()
+        assertThat(useCapsuleSlider(true, true)).isTrue()
+    }
+
+    @Test fun retiredPresetAndDefaultUseVariableSansInBothThemes() {
         val font = AppFont.GOOGLE_SANS_FLEX
-        assertThat(AppFont.fromId("ios_style")).isEqualTo(AppFont.IOS_STYLE)
-        assertThat(appTypography(AppFont.IOS_STYLE, false)).isSameInstanceAs(iosTypography(false))
-        val material = appTypography(font, bold = false)
-        val ios = appTypography(font, bold = false, iosTheme = true)
-        assertThat(ios.headlineLarge.fontWeight?.weight).isEqualTo(760)
-        assertThat(ios.headlineLarge.fontSize).isEqualTo(32.sp)
-        assertThat(ios.headlineMedium.fontWeight?.weight).isEqualTo(720)
-        assertThat(ios.titleMedium.fontFamily).isEqualTo(ios.bodyMedium.fontFamily)
-        assertThat(ios.headlineLarge.fontFamily).isNotEqualTo(ios.bodyMedium.fontFamily)
-        assertThat(ios.labelLarge.fontFamily).isEqualTo(ios.bodyMedium.fontFamily)
-        assertThat(appTypography(font, bold = true, iosTheme = true).headlineLarge.fontWeight?.weight).isEqualTo(880)
-        assertThat(appTypography(font, bold = false, iosTheme = false)).isSameInstanceAs(material)
-        for (custom in listOf(AppFont.SYSTEM, AppFont.INTER)) {
-            assertThat(appTypography(custom, false, iosTheme = true)).isSameInstanceAs(appTypography(custom, false))
-        }
+        assertThat(AppFont.fromId("ios_style", false)).isEqualTo(font)
+        assertThat(AppFont.fromId(null)).isEqualTo(font)
+        assertThat(AppFont.entries.map { it.id }).doesNotContain("ios_style")
+        assertThat(appTypography(font, false)).isSameInstanceAs(LastWaveTypography)
+        assertThat(appTypography(font, true)).isSameInstanceAs(LastWaveBoldTypography)
+        assertThat(appTypography(AppFont.INTER, false)).isNotEqualTo(LastWaveTypography)
+        assertThat(AppFont.fromId("local_file")).isEqualTo(AppFont.LOCAL)
     }
 
     @Test fun backBlurFollowsDragAndClearsOnCancellationAndCommit() {
@@ -184,25 +184,45 @@ class IosThemeTest {
         assertThat(base.iosSurfaces(false, true).surface).isNotEqualTo(Color.Black)
     }
 
-    @Test fun oledElevatesRowsAndSheetsButKeepsThePageBlack() {
-        val base = Md3SchemeBuilder.applyAmoledTheme(darkColorScheme(primary = Color.Cyan))
-        for (scheme in listOf(base, base.iosSurfaces(true, true))) {
-            val oled = scheme.amoledLayers()
-            assertThat(oled.primary).isEqualTo(Color.Cyan)
+    @Test fun amoledUsesReleaseSurfaceTonesWithoutLiftingTheSettingsRows() {
+        for (glass in listOf(false, true)) {
+            val base = Md3SchemeBuilder.buildDarkScheme("#C55631", false, glass, true)
+            val oled = Md3SchemeBuilder.buildDarkScheme("#C55631", true, glass, true)
+            assertThat(oled.primary).isEqualTo(base.primary)
             assertThat(oled.background).isEqualTo(Color.Black)
             assertThat(oled.surface).isEqualTo(Color.Black)
-            assertThat(oled.surfaceContainerLow.luminance()).isGreaterThan(0.006f)
+            assertThat(oled.segmentSurface).isEqualTo(Md3SchemeBuilder.applyAmoledTheme(base).surfaceContainer)
+            assertThat(oled.segmentSurface.luminance()).isLessThan(base.surfaceContainer.luminance())
+            assertThat(oled.segmentSurface).isNotEqualTo(Color.Black)
             assertThat(oled.surfaceContainerHigh.luminance()).isGreaterThan(oled.surfaceContainerLow.luminance())
             assertThat((oled.onSurface.luminance() + 0.05f) / (oled.surfaceContainerHigh.luminance() + 0.05f))
                 .isGreaterThan(4.5f)
+            val signature = Md3SchemeBuilder.buildLastWaveDarkScheme(true, glass, true)
+            assertThat(signature.segmentSurface).isEqualTo(signature.surfaceContainer)
         }
+    }
+
+    @Test fun settingsFilesHaveTheirOwnSearchDestination() {
+        assertThat(getTargetSectionIndex("settings.share")).isEqualTo(1)
+        assertThat(getTargetSectionIndex("settings.import")).isEqualTo(1)
+        assertThat(getTargetSectionIndex("backup.create")).isEqualTo(2)
+        assertThat(getTargetSectionIndex("backup.restore")).isEqualTo(2)
+    }
+
+    @Test fun pressExpandsTheLensAndDirectionChangesItsAspect() {
+        assertThat(lensScaleX(0f, 1f)).isEqualTo(1f)
+        assertThat(lensScaleY(0f, 1f)).isEqualTo(1f)
+        assertThat(lensScaleX(1f, 0f)).isWithin(0.01f).of(1.45f)
+        assertThat(lensScaleY(1f, 0f)).isWithin(0.01f).of(1.52f)
+        assertThat(lensScaleX(1f, 1f)).isGreaterThan(lensScaleX(1f, -1f))
+        assertThat(lensScaleY(1f, 1f)).isLessThan(lensScaleY(1f, -1f))
     }
 
     @Test fun selectorsSeparateFloatingRowsInBothThemesAndBlackLevels() {
         val light = lightColorScheme()
         val dark = androidx.compose.material3.darkColorScheme()
-        for (scheme in listOf(light, dark, dark.amoledLayers(), light.iosSurfaces(false, false),
-            dark.iosSurfaces(true, false), dark.iosSurfaces(true, true).amoledLayers())) {
+        for (scheme in listOf(light, dark, Md3SchemeBuilder.applyAmoledTheme(dark), light.iosSurfaces(false, false),
+            dark.iosSurfaces(true, false), dark.iosSurfaces(true, true))) {
             val panel = if (scheme.background == Color.Black) scheme.oledPanel else scheme.surfaceContainerLow
             assertThat(scheme.floatingSegment).isNotEqualTo(panel)
             val ink = scheme.onSurface.luminance()
@@ -286,5 +306,54 @@ class IosThemeTest {
         assertThat(liquidAmount(0.5f, 0f)).isEqualTo(1f)
         assertThat(liquidAmount(1f, 0f)).isEqualTo(0f)
         assertThat(liquidAmount(1.02f, -0.1f)).isEqualTo(0f)
+    }
+
+    @Test fun fiveSeekbarsPersistWithoutReinterpretingLegacyWavy() = runBlocking {
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val store = PreferenceDataStoreFactory.create(scope = scope) { File(files.root, "seekbar.preferences_pb") }
+            fun reopen() = SettingsPreferences(store, io.mockk.mockk<android.content.Context>(relaxed = true))
+            assertThat(reopen().settings.first().seekbarStyle).isEqualTo(SeekbarStyle.DEFAULT)
+            assertThat(SeekbarStyle.fromId(null, true)).isEqualTo(SeekbarStyle.WAVY)
+            assertThat(SeekbarStyle.entries.map { it.id }).containsExactly(
+                "default", "wavy", "waveform", "material_expressive", "minimal",
+            )
+            for (style in SeekbarStyle.entries) {
+                reopen().setSeekbarStyle(style)
+                val state = reopen().settings.first()
+                assertThat(state.seekbarStyle).isEqualTo(style)
+                assertThat(state.wavySeekbarEnabled).isEqualTo(style == SeekbarStyle.WAVY)
+            }
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
+    @Test fun radioTintPreservesSemanticColorsAndBlackInBothThemes() {
+        for (seed in listOf(Color.Green, Color.Magenta)) for (ios in listOf(false, true)) {
+            val dark = darkColorScheme(primary = seed)
+            val light = lightColorScheme(primary = seed)
+            val black = Md3SchemeBuilder.applyAmoledTheme(dark)
+            for (base in listOf(dark, light, black)) {
+                val night = base !== light
+                val original = if (ios && base !== black) base.iosSurfaces(night, false) else base
+                val tones = RadioSurfaces(original, night)
+                val result = tones.scheme
+                assertThat(result.primary).isEqualTo(seed)
+                assertThat(result.errorContainer).isEqualTo(original.errorContainer)
+                assertThat(if (base === black) result.surfaceContainer else result.surfaceContainerLow).isEqualTo(tones.midpoint)
+                if (base === black) {
+                    assertThat(result.background).isEqualTo(Color.Black)
+                    assertThat(result.surfaceContainer.luminance()).isLessThan(0.015f)
+                    assertThat(result.surfaceContainer.luminance()).isGreaterThan(result.surfaceContainerLow.luminance())
+                    assertThat(result.surfaceContainerHigh.luminance()).isGreaterThan(result.surfaceContainer.luminance())
+                }
+                for (fill in listOf(tones.start, tones.end(), result.surfaceContainer, result.floatingSegment)) {
+                    val a = fill.luminance()
+                    val b = result.onSurface.luminance()
+                    assertThat((maxOf(a,b) + 0.05f) / (minOf(a,b) + 0.05f)).isGreaterThan(4.5f)
+                }
+            }
+        }
     }
 }

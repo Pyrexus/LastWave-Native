@@ -1,5 +1,7 @@
 package com.lastwave.app.ui.theme
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.compositionLocalOf
 import android.app.Activity
 import android.content.res.Configuration
 import android.os.Build
@@ -68,15 +70,13 @@ val LocalAppFont = staticCompositionLocalOf { AppFont.GOOGLE_SANS_FLEX }
 /** Settings "Use Bold Font": every text, lyrics included, drawn heavier. */
 val LocalUseBoldFont = staticCompositionLocalOf { false }
 
-/** Swallows every haptic request; provided app-wide when Settings > Haptic Feedback is off. */
-private object SilentHapticFeedback : HapticFeedback {
-    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
-}
-
 /** What the app wears now, kept for a part of it that wears another skin. */
-private val LocalThemeState = staticCompositionLocalOf<ThemeUiState?> { null }
+private val LocalThemeState = compositionLocalOf<ThemeUiState?> { null }
 
-private class SkinnedScheme(val colors: ColorScheme, val isDark: Boolean)
+private class SkinnedScheme(base: ColorScheme, val isDark: Boolean, custom: Boolean) {
+    val tones = if (custom) null else RadioSurfaces(base, isDark)
+    val colors = tones?.scheme ?: base
+}
 
 @Composable
 private fun rememberSkinnedScheme(themeState: ThemeUiState, skin: Skin?): SkinnedScheme {
@@ -103,8 +103,8 @@ private fun rememberSkinnedScheme(themeState: ThemeUiState, skin: Skin?): Skinne
             useIosSurfaces -> base.iosSurfaces(isDark, themeState.amoled)
             else -> base
         }
-        val oled = isDark && themeState.amoled && skinColors == null
-        SkinnedScheme(if (oled) colors.amoledLayers() else colors, isDark)
+        // ThemeRepository already applies the release AMOLED tones to the active palette.
+        SkinnedScheme(colors, isDark, skinColors != null)
     }
 }
 
@@ -116,11 +116,15 @@ private fun SkinnedTheme(themeState: ThemeUiState, skin: Skin?, scheme: SkinnedS
     val cardOutline = remember(outline, scheme) { if (outline > 0f) BorderStroke(outline.dp, scheme.colors.outline) else null }
     val skinFont = rememberSkinFont(skin, skin?.theme?.font)
     val family = skinFont ?: if (themeState.appFont == AppFont.LOCAL) LocalFontFile.family() else null
+    val type = remember(themeState.appFont, themeState.useBoldFont, family) {
+        val base = appTypography(themeState.appFont, themeState.useBoldFont)
+        family?.let(base::withFontFamily) ?: base
+    }
     val cornerFactor = skin?.theme?.cornerFactor() ?: 1f
     MaterialExpressiveTheme(
         colorScheme = scheme.colors,
         motionScheme = if (policy.decorativeMotion) MotionScheme.expressive() else MotionScheme.standard(),
-        typography = appTypography(themeState.appFont, themeState.useBoldFont, themeState.iosTheme).let { base -> family?.let(base::withFontFamily) ?: base },
+        typography = type,
         shapes = skin?.theme?.shapes() ?: if (themeState.iosTheme) IosShapes else LastWaveShapes,
     ) {
         val indication = if (skin?.theme?.press == SkinPress.FLICKER) {
@@ -134,6 +138,7 @@ private fun SkinnedTheme(themeState: ThemeUiState, skin: Skin?, scheme: SkinnedS
             LocalIndication provides indication,
             LocalIosTheme provides themeState.iosTheme,
             LocalRenderingPolicy provides policy,
+            LocalRadioSurfaces provides scheme.tones,
             LocalLiquidGlass provides (policy.liveGlass && themeState.liquidGlass && skin?.theme?.glass != false),
             LocalIsDarkTheme provides scheme.isDark,
             LocalSkin provides skin,
@@ -207,8 +212,13 @@ fun LastWaveTheme(
             // the app from this single point (the system "touch feedback"
             // setting still applies on top when it is on).
             val systemHaptics = LocalHapticFeedback.current
-            val appHaptics = remember(systemHaptics, themeState.uiHaptics) {
-                if (themeState.uiHaptics) systemHaptics else SilentHapticFeedback
+            val hapticsEnabled = rememberUpdatedState(themeState.uiHaptics)
+            val appHaptics = remember(systemHaptics) {
+                object : HapticFeedback {
+                    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                        if (hapticsEnabled.value) systemHaptics.performHapticFeedback(hapticFeedbackType)
+                    }
+                }
             }
             // The system font has real weights, so Android's own "Bold text"
             // adjustment thickens it everywhere, even text with an explicit

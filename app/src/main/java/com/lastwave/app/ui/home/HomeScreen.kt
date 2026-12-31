@@ -1,5 +1,10 @@
 package com.lastwave.app.ui.home
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.mutableIntStateOf
+import com.lastwave.app.ui.common.roundedViewport
 import com.lastwave.app.ui.common.elasticEdges
 import com.lastwave.app.ui.theme.rememberBackdrop
 import com.lastwave.app.ui.theme.liquidGlassSource
@@ -84,7 +89,6 @@ import com.lastwave.app.ui.theme.BadgePillShape
 import com.lastwave.app.ui.theme.ExpressiveHeroShape
 import com.lastwave.app.ui.theme.ExpressivePillShape
 import com.lastwave.app.ui.theme.HeroInnerShape
-import com.lastwave.app.ui.theme.ListContainerShape
 import com.lastwave.app.ui.theme.NowPlayingCardShape
 import com.lastwave.app.ui.theme.StatPillShape
 import com.lastwave.app.ui.theme.TrackRowShape
@@ -145,7 +149,6 @@ import kotlinx.coroutines.flow.map
 // row on every recomposition. Rows are the hottest path while scrolling, so
 // they must not allocate.
 
-internal val ListContainerShape @Composable @ReadOnlyComposable get() = SkinCornerShape(topStart = 28.dp, topEnd = 28.dp)
 internal val TrackRowShape @Composable @ReadOnlyComposable get() = SkinCornerShape(18.dp)
 internal val NowPlayingCardShape @Composable @ReadOnlyComposable get() = SkinCornerShape(22.dp)
 internal val ArtworkShape @Composable @ReadOnlyComposable get() = SkinCornerShape(14.dp)
@@ -178,8 +181,6 @@ fun HomeScreen(
     artistAlbumNavigator: com.lastwave.app.ui.navigation.ArtistAlbumNavigator = hiltViewModel<ArtistAlbumNavBridgeHome>().navigator,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val jamViewModel: com.lastwave.app.ui.jam.LastWaveJamViewModel = hiltViewModel()
-    var showJamSheet by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val visible = com.lastwave.app.ui.common.LocalAmbientAnimationsActive.current
@@ -189,6 +190,24 @@ fun HomeScreen(
         }
     }
 
+    val rows by viewModel.rows.collectAsStateWithLifecycle()
+    StatisticsScreen(uiState, rows, onOpenSettings, onOpenSearch, onOpenGenres, avatarUrl, viewModel, artistAlbumNavigator)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StatisticsScreen(
+    uiState: HomeUiState,
+    rows: List<HomeRow>,
+    onOpenSettings: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenGenres: () -> Unit,
+    avatarUrl: String?,
+    viewModel: HomeViewModel,
+    artistAlbumNavigator: com.lastwave.app.ui.navigation.ArtistAlbumNavigator,
+) {
+    val jamViewModel: com.lastwave.app.ui.jam.LastWaveJamViewModel = hiltViewModel()
+    var showJamSheet by remember { mutableStateOf(false) }
     var menuTrack by remember { mutableStateOf<HomeTrack?>(null) }
 
     // Hoisted so the stats header can tell when the list is back at its top.
@@ -292,10 +311,6 @@ fun HomeScreen(
                             .fillMaxWidth().background(MaterialTheme.colorScheme.background).safeHorizontalContentPadding(),
                     ) {
                         StatsSummary()
-                        Column(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                                .background(MaterialTheme.colorScheme.surfaceContainer, ListContainerShape),
-                        ) { ListHeading() }
                     }
                 }
             }
@@ -346,10 +361,6 @@ fun HomeScreen(
                     snapshotFlowNearEnd(listState) { viewModel.loadNextPage() }
                 }
 
-                // Computed off the main thread in HomeViewModel — see its
-                // doc comment on `rows` for why this used to jank on every
-                // Last.fm poll tick when it ran inline here instead.
-                val rows by viewModel.rows.collectAsStateWithLifecycle()
                 val musicPlayer = com.lastwave.app.ui.player.LocalMusicPlayer.current
                 // Scrobbles are history, not a playlist: a tap starts YTM's radio for that song.
                 // Queueing the rows replayed everything heard over the last days.
@@ -394,25 +405,29 @@ fun HomeScreen(
                 // the 3-dot button keeps opening the full menu sheet.
                 var miniTrayRowIndex by remember { mutableStateOf<Int?>(null) }
 
-                Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
-                        .clip(ListContainerShape)
+                // The title and rows share one continuous surface. Record the
+                // uncut list for glass before clipping it behind the pinned heading.
+                val listTop = if (backdrop != null) scaffoldPadding.calculateTopPadding() else 0.dp
+                var headingPx by remember { mutableIntStateOf(0) }
+                val headingHeight = with(LocalDensity.current) { headingPx.toDp() }
+                Box(
+                    Modifier.fillMaxSize().padding(horizontal = 16.dp).testTag("stats_container")
+                        .roundedViewport(top = listTop, radius = 28.dp)
                         .background(MaterialTheme.colorScheme.surfaceContainer),
                 ) {
-                    if (backdrop == null) ListHeading()
-
                     LazyColumn(
                         overscrollEffect = null,
                         state = listState,
                         contentPadding = PaddingValues(
                             start = 8.dp,
                             end = 8.dp,
-                            top = if (backdrop != null) scaffoldPadding.calculateTopPadding() else 0.dp,
+                            top = listTop + headingHeight,
                             bottom = FloatingNavDefaults.contentBottomPadding(),
                         ),
-                        modifier = Modifier.fillMaxSize().liquidGlassSource(backdrop).elasticEdges(refresh = true),
+                        modifier = Modifier.fillMaxSize().testTag("stats")
+                            .roundedViewport(top = listTop + headingHeight, gutter = 8.dp)
+                            .liquidGlassSource(backdrop)
+                            .elasticEdges(refresh = true),
                     ) {
                         itemsIndexed(
                             rows,
@@ -472,6 +487,13 @@ fun HomeScreen(
                             }
                         }
                     }
+
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = listTop)
+                            .testTag("stats_heading")
+                            .onSizeChanged { headingPx = it.height }
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    ) { ListHeading() }
 
                     miniTrayRowIndex?.let { trayIndex ->
                         (rows.getOrNull(trayIndex) as? HomeRow.Track)?.let { trayRow ->
